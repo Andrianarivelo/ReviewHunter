@@ -23,8 +23,11 @@ attaching them to the existing item (matched by DOI) or to a new one.
 6. Optional: open the extension **Options** to change the server address, the
    default collection and the default toggles.
 
-After pulling new code, press the reload arrow on the extension card in
-`chrome://extensions`.
+Updates finish by themselves (1.4.1): Chrome keeps running the previous background script and
+permissions of an unpacked extension until it is reloaded, so the popup compares the manifest on
+disk with the loaded one and reloads the connector when they differ (settings are kept; click the
+button again). Before 1.4.1 this showed "unknown message startApp": click the reload arrow on the
+extension card in `chrome://extensions` once. Real-browser test: `tools/extension_update_e2e.py`.
 
 ## Install in Firefox or Safari (1.4)
 

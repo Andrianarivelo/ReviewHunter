@@ -132,6 +132,41 @@ function autosize(ta) {
 // ------------------------------------------------------------------------------------------
 
 /**
+ * An unpacked connector updated on disk (new ReviewHunter version) is only half updated: the popup page
+ * is read from disk every time, but the browser keeps running the OLD background script and manifest
+ * (permissions) until the extension is reloaded. Compare the manifest on disk with the loaded one and,
+ * when they differ, reload the extension (settings are kept; the next click opens the new popup).
+ *
+ * @returns {Promise<boolean>} true when a reload was started.
+ */
+async function finishUpdateIfStale() {
+  try {
+    const res = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" });
+    const onDisk = (await res.json()).version;
+    if (onDisk && onDisk !== chrome.runtime.getManifest().version) {
+      reloadExtension(onDisk);
+      return true;
+    }
+  } catch (e) {
+    /* packaged builds (Firefox .xpi, Safari): always consistent */
+  }
+  return false;
+}
+
+/**
+ * Reload the extension so the new background script and permissions take effect.
+ *
+ * @param {string} [version]  New version, for the message.
+ * @returns {void}
+ */
+function reloadExtension(version) {
+  $("offline-url").textContent = "";
+  $("offline-reason").textContent = `The connector was updated${version ? ` to ${version}` : ""}. It restarts now: click the ReviewHunter button again in a second.`;
+  showState("offline");
+  setTimeout(() => chrome.runtime.reload(), 1200);
+}
+
+/**
  * Initialise the popup: connection check, detection and option data in parallel.
  *
  * @param {{force?: boolean}} [opts]  force: re-ping even if the cached status is fresh.
@@ -139,6 +174,7 @@ function autosize(ta) {
  */
 async function init(opts = {}) {
   showState("loading");
+  if (await finishUpdateIfStale()) return;
   state.settings = await getSettings();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   state.tab = tab;
@@ -150,6 +186,8 @@ async function init(opts = {}) {
     // Not running: start it through the ReviewHunter helper (native messaging), then carry on.
     showState("starting");
     status = await send({ type: "startApp" }).catch((e) => ({ online: false, error: e.message }));
+    // An old background (connector before 1.3) does not know "startApp": finish the update.
+    if (/unknown message/.test(status.error || "")) return reloadExtension();
   }
   setConnection(status);
   if (!status.online) {

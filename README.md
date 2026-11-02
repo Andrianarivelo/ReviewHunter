@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-2.11.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
+[![Version](https://img.shields.io/badge/version-2.11.1-blue)](https://github.com/Andrianarivelo/ReviewHunter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Issues](https://img.shields.io/github/issues/Andrianarivelo/ReviewHunter)](https://github.com/Andrianarivelo/ReviewHunter/issues)
 [![Size](https://img.shields.io/github/repo-size/Andrianarivelo/ReviewHunter.svg)](https://github.com/Andrianarivelo/ReviewHunter)
@@ -12,6 +12,12 @@ PDFs, write notes, and cite in Word or LaTeX with 10,000+ citation styles. Every
 (SQLite + your files); Google Drive is optional for storage and backups.
 
 ### Firefox, Safari and Word in one click (2.11)
+
+**2.11.1:** "Start ReviewHunter" in the Chrome connector failed with *unknown message startApp* after an
+update, because Chrome keeps running the old background script of an unpacked extension until it is
+reloaded. The popup now notices this and reloads the connector itself (tested in Chromium and Google
+Chrome: 1.2.2 to 1.4.1 in under 2 s, settings kept). On a connector older than 1.4.1, click **Reload** on
+its card in `chrome://extensions` once.
 
 **One shortcut per add-on.** The installer (and, for existing installs, the first launch of 2.11) adds a
 **ReviewHunter Add-ons** folder to the Start menu (Windows) or to `~/Applications` (macOS), with one
