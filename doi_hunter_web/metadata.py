@@ -420,7 +420,9 @@ def search_paged(query: str, rows: int = 25, offset: int = 0,
     if _mailto():
         params["mailto"] = _mailto()
     try:
-        r = requests.get(f"{CROSSREF_API}/works", params=params, headers=_headers(), timeout=20)
+        r = _crossref_get(f"{CROSSREF_API}/works", params=params)
+        if r is None:
+            return {"results": [], "total": 0}
         r.raise_for_status()
         msg = r.json().get("message", {})
         items = msg.get("items", [])
@@ -433,6 +435,38 @@ def search_paged(query: str, rows: int = 25, offset: int = 0,
         return {"results": [], "total": 0}
 
 
+# Transient registry answers (rate limit, overload, network) are retried with a
+# bounded backoff; a definite answer (200, 404, other 4xx) is final at once.
+FETCH_RETRY_DELAYS = (1.0, 3.0, 6.0)
+FETCH_MAX_RETRY_AFTER = 10.0
+_TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+
+
+def _crossref_get(url: str, params: Optional[dict] = None):
+    """GET from Crossref, retrying transient answers; None when the registry stays unreachable.
+
+    Bulk imports send many lookups back to back, which can trip Crossref's
+    rate limit. A 429, 5xx or network error used to read as "no record" or
+    "no search hit"; it is now retried with a bounded backoff (Retry-After
+    honoured, capped), so a busy registry does not turn real papers into
+    "not found" entries. Definite answers (200, 404, other 4xx) return at once.
+    """
+    for attempt in range(len(FETCH_RETRY_DELAYS) + 1):
+        delay = FETCH_RETRY_DELAYS[min(attempt, len(FETCH_RETRY_DELAYS) - 1)]
+        try:
+            r = requests.get(url, params=params, headers=_headers(), timeout=20)
+            if r.status_code not in _TRANSIENT_STATUS:
+                return r
+            retry_after = r.headers.get("Retry-After", "")
+            if retry_after.strip().isdigit():
+                delay = min(FETCH_MAX_RETRY_AFTER, max(delay, float(retry_after)))
+        except (requests.Timeout, requests.ConnectionError):
+            pass
+        if attempt < len(FETCH_RETRY_DELAYS):
+            time.sleep(delay)
+    return None
+
+
 def fetch_doi(doi: str) -> Optional[dict]:
     """Fetch a single work by DOI. Returns normalized dict or None."""
     doi = doi.strip().lower()
@@ -441,9 +475,8 @@ def fetch_doi(doi: str) -> Optional[dict]:
     elif doi.startswith("doi.org/"):
         doi = doi[len("doi.org/"):]
     try:
-        r = requests.get(f"{CROSSREF_API}/works/{quote(doi, safe='/')}",
-                         headers=_headers(), timeout=20)
-        if r.status_code != 200:
+        r = _crossref_get(f"{CROSSREF_API}/works/{quote(doi, safe='/')}")
+        if r is None or r.status_code != 200:
             return None
         return _normalize_work(r.json().get("message", {}))
     except Exception:

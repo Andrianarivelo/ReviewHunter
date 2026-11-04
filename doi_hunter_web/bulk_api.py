@@ -27,13 +27,18 @@ class BulkRequest(BaseModel):
     new_collection_name: str = ""
     auto_search: bool = True
     auto_download: bool = True
+    # Read PDF / Word / text sources as documents that cite papers (see reference_detect).
+    detect_references: bool = False
+    include_citations: bool = True
 
 
 def _start(options: BulkRequest, paths: list, temp_dir: str | None = None) -> dict:
     """Parse the whole batch before creating its collection or starting a worker."""
     try:
         entries, warnings = bulk_import.parse_sources(options.text, paths, folder_path=options.folder_path,
-                                                      recursive=options.recursive)
+                                                      recursive=options.recursive,
+                                                      detect_references=options.detect_references,
+                                                      include_citations=options.include_citations)
         return bulk_import.start_job(entries, collection_id=options.collection_id,
                                      new_collection_name=options.new_collection_name,
                                      auto_search=options.auto_search, auto_download=options.auto_download,

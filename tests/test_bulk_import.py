@@ -177,11 +177,21 @@ def test_local_same_title_with_conflicting_author_is_not_merged(library):
 ])
 def test_full_citation_requires_corroborated_identity(library, monkeypatch, citation):
     candidate = {"title": "Cocaine changes neural activity during reward learning", "year": 2020,
-                 "authors": ["Alice Smith", "Bob Jones"], "doi": "10.1234/citation"}
+                 "authors": ["Alice Smith", "Bob Jones"], "doi": "10.1234/citation", "volume": "12", "pages": "100-110"}
     monkeypatch.setattr(bulk.metadata, "search_crossref", lambda *a, **kw: [candidate])
     result = bulk.process_entry({"query": citation, "metadata": {}}, collection_id=None, auto_search=True, auto_download=False)
     assert result["status"] == "created"
     assert catalog.get_item(result["item_id"])["doi"] == candidate["doi"]
+
+
+def test_citation_with_other_volume_and_pages_is_review_only(library, monkeypatch):
+    """Same title, authors and year, but the printed locator belongs to another record."""
+    candidate = {"title": "Cocaine changes neural activity during reward learning", "year": 2020,
+                 "authors": ["Alice Smith"], "doi": "10.1234/citation", "volume": "7", "pages": "e55"}
+    monkeypatch.setattr(bulk.metadata, "search_crossref", lambda *a, **kw: [candidate])
+    citation = "Smith A. Cocaine changes neural activity during reward learning. J Neurosci. 2020;12:100-110."
+    result = bulk.process_entry({"query": citation, "metadata": {}}, collection_id=None, auto_search=True, auto_download=False)
+    assert result["status"] == "needs_review"
 
 
 @pytest.mark.parametrize("citation", [
@@ -391,3 +401,73 @@ def test_cancellation_interrupts_database_retry_backoff(library, tmp_path, monke
     assert len(calls) == 2 and result["status"] == "cancelled"
     assert [r["status"] for r in result["records"]] == ["created", "cancelled"]
     assert result["completed"] == 1 and not staged.exists()
+
+
+# ----------------------------------------------------------------------------- two-phase jobs
+def test_all_references_are_saved_before_any_pdf_download(library, monkeypatch):
+    """Phase 1 fills the collection; phase 2 then downloads, once per reference."""
+    calls = []
+
+    def download(item_id):
+        saved = db.get_conn().execute("SELECT COUNT(*) FROM items").fetchone()[0]
+        calls.append((item_id, saved))
+        return catalog.get_item(item_id)
+
+    monkeypatch.setattr(bulk.library, "download_item", download)
+    entries = [entry(f"A controlled study of neural activity number {n}", doi=f"10.1234/n{n}") for n in range(4)]
+    entries.append(entry("A controlled study of neural activity number 0", doi="10.1234/n0"))  # same work twice
+    job = bulk.start_job(entries, new_collection_name="Two phases", auto_search=False, auto_download=True)
+    result = wait_job(job["job_id"])
+    assert sorted(item for item, _ in calls) == sorted({r["item_id"] for r in result["records"]})
+    assert all(saved == 4 for _, saved in calls)  # every reference existed before the first download
+    assert result["pdf_total"] == 4 and result["pdf_completed"] == 4 and result["phase"] is None
+    assert {r["pdf_status"] for r in result["records"]} == {"not_found"}
+
+
+def test_pdf_phase_failure_keeps_reference_and_reports(library, monkeypatch):
+    def fail(_):
+        raise RuntimeError("network unavailable")
+    monkeypatch.setattr(bulk.library, "download_item", fail)
+    job = bulk.start_job([entry(doi="10.1234/f")], auto_search=False, auto_download=True)
+    record = wait_job(job["job_id"])["records"][0]
+    assert record["status"] == "created" and record["pdf_status"] == "failed"
+    assert "network unavailable" in record["error"] and catalog.get_item(record["item_id"])
+
+
+def test_cancel_during_pdf_phase_skips_queued_downloads(library, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(bulk, "PDF_WORKERS", 1)
+
+    def slow(item_id):
+        started.set()
+        release.wait(5)
+        return catalog.get_item(item_id)
+
+    monkeypatch.setattr(bulk.library, "download_item", slow)
+    job = bulk.start_job([entry(f"A controlled study of neural activity number {n}", doi=f"10.1234/c{n}") for n in range(3)],
+                         auto_search=False, auto_download=True)
+    assert started.wait(5)
+    bulk.cancel(job["job_id"])
+    release.set()
+    result = wait_job(job["job_id"])
+    assert result["status"] == "cancelled"
+    assert [r["status"] for r in result["records"]] == ["created"] * 3  # references kept
+    assert [r["pdf_status"] for r in result["records"]].count("not_requested") == 2
+
+
+def test_citation_locator_rejects_same_title_commentary(library, monkeypatch):
+    """Real case: a yearbook digest copies title, authors and year but not volume/pages."""
+    citation = ("Karczewski, K. J. et al. The mutational constraint spectrum quantified from variation in "
+                "141,456 humans. Nature 581, 434-443 (2020).")
+    title = "The mutational constraint spectrum quantified from variation in 141,456 humans"
+    creators = [{"lastName": "Karczewski", "firstName": "K. J."}]
+    digest = {"title": title, "doi": "10.1530/ey.17.14.3", "year": 2020, "creators": creators, "volume": "", "pages": ""}
+    original = {"title": title, "doi": "10.1038/s41586-020-2308-7", "year": 2020, "creators": creators,
+                "volume": "581", "pages": "434-443"}
+    monkeypatch.setattr(bulk.metadata, "search_crossref", lambda *a, **kw: [digest])
+    assert bulk.process_entry({"query": citation, "metadata": {}}, collection_id=None, auto_search=True,
+                              auto_download=False)["status"] == "needs_review"
+    monkeypatch.setattr(bulk.metadata, "search_crossref", lambda *a, **kw: [digest, original])
+    result = bulk.process_entry({"query": citation, "metadata": {}}, collection_id=None, auto_search=True, auto_download=False)
+    assert result["status"] == "created"
+    assert catalog.get_item(result["item_id"])["doi"] == "10.1038/s41586-020-2308-7"

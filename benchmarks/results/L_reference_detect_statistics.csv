@@ -1,0 +1,3 @@
+metric,documents,nonzero_pairs,median_baseline,median_current,median_difference,current_better_pairs,wilcoxon_W,wilcoxon_p,sign_test_p,assumption_note
+doi_recall,40,40,0.0,1.0,1.0,40,0.0,1.51e-08,1.82e-12,"Wilcoxon assumes symmetric paired differences; differences are bounded and skewed here, so the exact sign test is the primary inference."
+spurious_lookups,40,40,7,0,-1,40,0.0,2.17e-08,1.82e-12,"Wilcoxon assumes symmetric paired differences; differences are bounded and skewed here, so the exact sign test is the primary inference."

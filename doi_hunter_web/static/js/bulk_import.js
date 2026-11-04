@@ -3,7 +3,8 @@ window.bulkImportPart = function bulkImportPart() {
   const STORAGE_KEY = 'rh.bulkImportJob';
   const TERMINAL = new Set(['completed', 'cancelled', 'failed']);
   const fresh = collectionId => ({ mode: 'text', text: '', files: [], folderFiles: [], folderPath: '', recursive: true,
-    collectionId: collectionId ? String(collectionId) : '', newName: '', autoSearch: true, autoDownload: true,
+    collectionId: collectionId ? String(collectionId) : '', newName: '', nameEdited: false, autoSearch: true, autoDownload: true,
+    includeCitations: true,
     submitting: false, job: null, error: '', notice: '', resultFilter: 'all' });
   let pollTimer = null, polling = false;
 
@@ -54,10 +55,20 @@ window.bulkImportPart = function bulkImportPart() {
       return state.mode === 'text' ? !!state.text.trim() : state.mode === 'folder' ? !!state.folderPath.trim() || !!state.files.length : !!state.files.length;
     },
 
-    /** Folder mode cannot inherit a CSV or Word file selection from another source. */
+    /** Reading a document's references creates a collection named after it unless the user names one. */
+    suggestImportCollectionName() {
+      const state = this.importState;
+      if (state.collectionId !== '__new__' || (state.nameEdited && state.newName.trim()) || !state.files.length) return;
+      const stem = state.files[0].name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+      state.newName = (state.files.length > 1 ? stem + ' and others' : stem).slice(0, 200);
+      state.nameEdited = false;
+    },
+
+    /** Folder and document modes read files differently, so they never inherit another selection. */
     setImportMode(mode) {
       if (this.bulkImportLocked()) return;
-      if (mode === 'folder' && this.importState.mode !== 'folder') {
+      const current = this.importState.mode;
+      if (mode !== current && mode !== 'text' && (['folder', 'detect'].includes(mode) || ['folder', 'detect'].includes(current))) {
         this.importState.files = [];
         this.importState.folderFiles = [];
         this.importState.notice = '';
@@ -71,15 +82,19 @@ window.bulkImportPart = function bulkImportPart() {
       if (this.bulkImportLocked()) return;
       const incoming = Array.from(files || []);
       this.importState.folderFiles = folder ? incoming : [];
-      const allowed = folder ? /\.pdf$/i : /\.(pdf|csv|tsv|docx|bib|bibtex|ris|json|txt)$/i;
+      const detect = !folder && this.importState.mode === 'detect';
+      const allowed = folder ? /\.pdf$/i : detect ? /\.(pdf|docx|txt)$/i : /\.(pdf|csv|tsv|docx|bib|bibtex|ris|json|txt)$/i;
       const accepted = incoming.filter(file => allowed.test(file.name) && (!folder || this.importState.recursive || (file.webkitRelativePath || file.name).split('/').length <= 2));
       const rejected = incoming.length - accepted.length;
       this.importState.files = accepted;
-      this.importState.mode = folder ? 'folder' : 'files';
+      this.importState.mode = folder ? 'folder' : detect ? 'detect' : 'files';
       this.importState.folderPath = '';
       this.importState.error = '';
       this.importState.notice = rejected ? `${rejected} unsupported files or excluded subfolder files were not selected. Word files must be saved as .docx.` : '';
-      if (!accepted.length) this.importState.error = folder ? 'No PDF files were selected.' : 'Choose PDF, CSV, Word (.docx), text, BibTeX, RIS or CSL-JSON files.';
+      if (!accepted.length) this.importState.error = folder ? 'No PDF files were selected.' : detect ? 'Choose PDF, Word (.docx) or text documents.' : 'Choose PDF, CSV, Word (.docx), text, BibTeX, RIS or CSL-JSON files.';
+      // A document's references usually form a new reading list: default to a new collection.
+      if (accepted.length && detect && !this.importState.collectionId) this.importState.collectionId = '__new__';
+      this.suggestImportCollectionName();
     },
     /** Reapply recursion to the original folder selection, without losing omitted files. */
     refreshImportFolder() {
@@ -113,6 +128,7 @@ window.bulkImportPart = function bulkImportPart() {
           collection_id: state.collectionId && state.collectionId !== '__new__' ? Number(state.collectionId) : null,
           new_collection_name: state.collectionId === '__new__' ? state.newName.trim() : '',
           auto_search: state.autoSearch, auto_download: state.autoDownload,
+          detect_references: state.mode === 'detect', include_citations: state.includeCitations,
         };
         const files = state.mode === 'text' || fields.folder_path ? [] : state.files.map(file => ['files', file]);
         state.job = await api.upload('/api/bulk-import', files, fields);
@@ -130,8 +146,10 @@ window.bulkImportPart = function bulkImportPart() {
       try {
         const job = await api.get('/api/bulk-import/' + encodeURIComponent(id));
         if (state !== this.importState || state.job?.job_id !== id) return;
+        const previousPhase = state.job?.phase;
         state.job = job; state.error = '';
-        if (TERMINAL.has(job.status)) await this.reloadAll();
+        // References are all saved when PDF retrieval starts: show them right away.
+        if (TERMINAL.has(job.status) || (job.phase === 'pdfs' && previousPhase !== 'pdfs')) await this.reloadAll();
       } catch (error) { state.error = 'Progress temporarily unavailable. ' + error.message; }
       finally {
         polling = false;
@@ -147,7 +165,22 @@ window.bulkImportPart = function bulkImportPart() {
       } catch (error) { this.importState.error = error.message; }
     },
 
-    bulkImportProgress() { const job = this.importState.job; return job ? Math.round(100 * (job.completed || 0) / Math.max(1, job.total || 0)) : 0; },
+    /** References and PDF downloads both count: phase 2 continues the bar instead of restarting it. */
+    bulkImportProgress() {
+      const job = this.importState.job;
+      if (!job) return 0;
+      if (TERMINAL.has(job.status)) return 100;
+      const done = (job.completed || 0) + (job.pdf_completed || 0);
+      // Until phase 2 knows its size, assume every reference may need a PDF.
+      const total = (job.total || 0) + (job.phase === 'pdfs' ? (job.pdf_total || 0) : (job.total || 0));
+      return Math.min(99, Math.round(100 * done / Math.max(1, total)));
+    },
+    /** Heading counter: references first, then PDFs. */
+    bulkImportCounter() {
+      const job = this.importState.job;
+      if (!job) return '';
+      return job.phase === 'pdfs' ? `PDFs ${job.pdf_completed || 0} / ${job.pdf_total || 0}` : `${job.completed || 0} / ${job.total || 0}`;
+    },
     bulkImportDestination() {
       const state = this.importState;
       if (state.job) return state.job.collection?.name || 'My Library';
@@ -169,11 +202,12 @@ window.bulkImportPart = function bulkImportPart() {
       return this.importState.resultFilter === 'review' ? rows.filter(row => this.bulkImportNeedsReview(row)) : rows;
     },
     bulkImportPdfStatus(status) {
-      return ({ not_requested: 'PDF lookup not requested', not_found: 'PDF not found', failed: 'PDF download failed',
+      return ({ queued: 'PDF search queued', downloading: 'Searching for the PDF...', not_requested: 'PDF lookup not requested', not_found: 'PDF not found', failed: 'PDF download failed',
         downloaded: 'PDF downloaded', attached: 'PDF attached', existing: 'PDF available' })[status] || '';
     },
     bulkImportStatus(status) {
-      return ({ queued: 'Queued', running: 'Identifying and importing', cancelling: 'Stopping after this entry', completed: 'Import complete',
+      if (status === 'running' && this.importState.job?.phase === 'pdfs' && this.importState.job?.status === 'running') status = 'pdfs';
+      return ({ queued: 'Queued', running: 'Identifying and importing', pdfs: 'References saved. Finding PDFs', cancelling: 'Stopping after this entry', completed: 'Import complete',
         cancelled: 'Cancelled', created: 'Added', matched: 'Already in library', pdf: 'PDF attached', needs_review: 'Review needed', not_found: 'Not found', failed: 'Failed' })[status] || status;
     },
     async openBulkImportItem(id) { this.closeDialog(); await this.openItem(id); },

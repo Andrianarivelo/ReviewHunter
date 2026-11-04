@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-2.11.1-blue)](https://github.com/Andrianarivelo/ReviewHunter)
+[![Version](https://img.shields.io/badge/version-2.12.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Issues](https://img.shields.io/github/issues/Andrianarivelo/ReviewHunter)](https://github.com/Andrianarivelo/ReviewHunter/issues)
 [![Size](https://img.shields.io/github/repo-size/Andrianarivelo/ReviewHunter.svg)](https://github.com/Andrianarivelo/ReviewHunter)
@@ -10,6 +10,30 @@
 collect papers and books, find legal PDFs, organise them in nested collections and tags, read and annotate
 PDFs, write notes, and cite in Word or LaTeX with 10,000+ citation styles. Everything runs on your computer
 (SQLite + your files); Google Drive is optional for storage and backups.
+
+### Import the papers a document cites (2.12)
+
+**Import > Find in a document.** Drop a report, review, syllabus or reading list (PDF, Word `.docx`
+or text). ReviewHunter finds every DOI in it, even among ordinary text: printed DOIs (including the
+ones PDF extraction breaks across lines or splits as `10. 1038/...`), clickable links (also
+percent-encoded ones), Zotero / Mendeley citation fields and footnotes in Word. Bibliography entries
+without a DOI can be matched too, under a References heading or as a numbered reference list; they are
+added only on a unique exact title match confirmed by year and first author, otherwise listed for review.
+The document itself is not added. A new collection named after the file is proposed.
+
+**Faster bulk imports.** Every import now saves all references first (31 DOIs in about 15 s), so the
+collection is complete almost at once, then finds PDFs in the background, three at a time, with one
+progress bar for both steps. You can close the window and keep working. A CSV with one DOI per line
+(no header needed) works the same way from **CSV, Word & PDFs**.
+
+**More reliable metadata.** A busy Crossref (rate limit, overload) used to mark real DOIs as "not
+found" during large imports; lookups are now retried with a bounded backoff.
+
+Measured (benchmark L, `benchmarks/results/L_reference_detect_notes.md`): your report 30/30 DOIs
+(plus one work cited only by a link). On 29 unseen Nature / Cell / Neuron articles, against the
+reference lists publishers deposit with Crossref: DOIs alone find 22% of references (Nature-style lists
+print no DOIs); with citation matching, 50% on the articles tested, 0 confirmed wrong identities in 206
+matches, and the rest left for your review rather than guessed. Scanned PDFs need OCR first.
 
 ### Firefox, Safari and Word in one click (2.11)
 

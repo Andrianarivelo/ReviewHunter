@@ -991,6 +991,7 @@
             <button @click="setImportMode('text')" :class="{'active':importState.mode==='text'}">Paste a list</button>
             <button @click="setImportMode('files')" :class="{'active':importState.mode==='files'}">CSV, Word &amp; PDFs</button>
             <button @click="setImportMode('folder')" :class="{'active':importState.mode==='folder'}">PDF folder</button>
+            <button @click="setImportMode('detect')" :class="{'active':importState.mode==='detect'}">Find in a document</button>
           </div>
           <div x-show="importState.mode==='text'" class="bulk-source-panel">
             <label for="bulk-import-text">Publication list</label>
@@ -1004,6 +1005,15 @@
               <small>Select several files together. Original documents are kept unchanged.</small>
             </label>
           </div>
+          <div x-show="importState.mode==='detect'" class="bulk-source-panel">
+            <label class="drop-zone bulk-upload" @dragover.prevent @drop.prevent="onImportFiles($event.dataTransfer.files)">
+              <input type="file" multiple accept=".pdf,.docx,.txt" @change="onImportFiles($event.target.files); $event.target.value=''" aria-label="Choose documents that cite publications">
+              <strong>Choose a report, review or reading list</strong><span>PDF · Word (.docx) · text</span>
+              <small>Every DOI it contains is detected, including clickable links, even among ordinary text. The document itself is not added.</small>
+            </label>
+            <div class="bulk-source-help"><label><input type="checkbox" x-model="importState.includeCitations"> Also match bibliography entries that have no DOI</label></div>
+            <p class="bulk-hint">Entries without a DOI are added only on a unique exact title match confirmed by year and first author; others are listed for review.</p>
+          </div>
           <div x-show="importState.mode==='folder'" class="bulk-source-panel">
             <label for="bulk-import-folder">Folder containing PDFs</label>
             <input id="bulk-import-folder" type="text" x-model="importState.folderPath" @input="importState.files=[]; importState.folderFiles=[]" placeholder="C:\Users\you\Documents\papers" class="dlg-input">
@@ -1011,20 +1021,21 @@
             <p class="bulk-hint">Paste a folder path on the computer running ReviewHunter, or choose a folder. PDF files are copied into the library.</p>
           </div>
           <div x-show="importState.mode!=='text' &amp;&amp; importState.files.length" class="bulk-file-selection">
-            <strong x-text="importState.files.length + ' files selected'"></strong>
+            <strong x-text="importState.files.length + (importState.files.length === 1 ? ' file selected' : ' files selected')"></strong>
             <ul><template x-for="(file,index) in importState.files" :key="index"><li><span x-text="file.webkitRelativePath || file.name"></span><small x-text="(file.size/1024/1024).toFixed(1) + ' MB'"></small><button @click="removeImportFile(index)" :aria-label="'Remove ' + file.name">&#215;</button></li></template></ul>
           </div>
           <div x-show="importState.notice" class="bulk-hint" x-text="importState.notice"></div>
           <div class="bulk-import-destination">
-            <label>Destination<select aria-label="Import destination" x-model="importState.collectionId" x-effect="const value=importState.collectionId; $nextTick(() => { $el.value=value })" class="dlg-input"><option value="">My Library, no collection</option><option value="__new__">Create a new collection</option><template x-for="collection in collections" :key="collection.id"><option :value="String(collection.id)" x-text="collectionPath(collection.id)"></option></template></select></label>
-            <label x-show="importState.collectionId==='__new__'">Collection name<input aria-label="New import collection name" type="text" x-model="importState.newName" placeholder="e.g. 260561_UPC" class="dlg-input"></label>
+            <label>Destination<select aria-label="Import destination" x-model="importState.collectionId" @change="suggestImportCollectionName()" x-effect="const value=importState.collectionId; $nextTick(() => { $el.value=value })" class="dlg-input"><option value="">My Library, no collection</option><option value="__new__">Create a new collection</option><template x-for="collection in collections" :key="collection.id"><option :value="String(collection.id)" x-text="collectionPath(collection.id)"></option></template></select></label>
+            <label x-show="importState.collectionId==='__new__'">Collection name<input aria-label="New import collection name" type="text" x-model="importState.newName" @input="importState.nameEdited=true" placeholder="e.g. 260561_UPC" class="dlg-input"></label>
           </div>
           <div class="bulk-import-options"><label><input type="checkbox" x-model="importState.autoSearch"> Look up citation metadata online</label><label><input type="checkbox" x-model="importState.autoDownload"> Find PDFs for references without a file</label></div>
-          <p class="bulk-hint">PDFs are identified automatically. Matching references are reused. Uncertain matches are marked for review; PDF availability depends on the available sources and your access.</p>
+          <p class="bulk-hint" x-show="importState.mode==='detect'">Each detected DOI is looked up online for its full metadata, then its PDF is searched in the background. Works already in your library are reused, not duplicated.</p>
+          <p class="bulk-hint" x-show="importState.mode!=='detect'">PDFs are identified automatically. Matching references are reused. Uncertain matches are marked for review; PDF availability depends on the available sources and your access.</p>
         </fieldset>
       </div>
       <section x-show="importState.job" class="bulk-import-report" aria-live="polite">
-        <div class="bulk-job-heading"><div><h4 x-text="bulkImportStatus(importState.job?.status)"></h4><p>Destination: <strong x-text="bulkImportDestination()"></strong></p></div><b x-text="(importState.job?.completed || 0) + ' / ' + (importState.job?.total || 0)"></b></div>
+        <div class="bulk-job-heading"><div><h4 x-text="bulkImportStatus(importState.job?.status)"></h4><p>Destination: <strong x-text="bulkImportDestination()"></strong></p></div><b x-text="bulkImportCounter()"></b></div>
         <p x-show="importState.job?.error" class="bulk-import-error" x-text="importState.job?.error"></p>
         <div class="bulk-progress" role="progressbar" :aria-valuenow="bulkImportProgress()" aria-valuemin="0" aria-valuemax="100" aria-label="Import progress"><i :style="'width:' + bulkImportProgress() + '%'"></i></div>
         <p class="bulk-hint" x-show="bulkImportActive()">You can close this window and keep working. Reopen Import to see progress. Stopping finishes the current entry first.</p>
@@ -1073,7 +1084,7 @@
     </div>
     <div class="bulk-import-footer">
       <span x-show="!importState.job" x-text="'Import into ' + bulkImportDestination()"></span>
-      <button x-show="bulkImportActive()" @click="cancelBulkImport()" :disabled="importState.job?.status==='cancelling'" class="action-secondary h-9 px-3 text-sm">Stop after current entry</button>
+      <button x-show="bulkImportActive()" @click="cancelBulkImport()" :disabled="importState.job?.status==='cancelling'" class="action-secondary h-9 px-3 text-sm" x-text="importState.job?.phase === 'pdfs' ? 'Stop remaining PDF searches' : 'Stop after current entry'"></button>
       <button x-show="importState.job &amp;&amp; !bulkImportActive()" @click="newBulkImport()" class="action-secondary h-9 px-3 text-sm">New import</button>
       <button @click="closeDialog()" class="action-secondary h-9 px-3 text-sm">Close</button>
       <button x-show="!importState.job" @click="submitImport()" :disabled="!bulkImportCanStart()" class="action-primary h-9 px-4 text-sm" x-text="importState.submitting ? 'Reading sources...' : 'Search and import'"></button>

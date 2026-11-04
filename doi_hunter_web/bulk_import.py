@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import re
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import sqlite3
 import threading
@@ -26,6 +27,10 @@ JOB_TTL_SECONDS = 3600
 MAX_ACTIVE_JOBS = 2
 MAX_RETAINED_JOBS = 30
 SQLITE_RETRY_DELAYS = (0.25, 0.5, 1.0)  # Three retries after the initial attempt.
+# PDF retrieval runs after every reference is saved, on a small pool: the
+# collection fills within seconds, PDFs follow. Kept low so publishers and
+# mirrors see a polite request rate from one computer.
+PDF_WORKERS = 3
 SUPPORTED_SUFFIXES = {".pdf", ".csv", ".docx", ".bib", ".bibtex", ".ris", ".json", ".txt", ".tsv"}
 METADATA_FIELDS = {"title", "doi", "authors", "creators", "year", "date", "journal", "publisher", "volume",
                    "issue", "pages", "abstract", "url", "language", "issn", "isbn", "pmid", "arxiv_id",
@@ -92,13 +97,42 @@ def _citation_matches(candidate: dict, citation: str) -> bool:
     years = set(re.findall(r"\b(?:18|19|20)\d{2}\b", surrounding))
     if years != {str(candidate["year"])}:
         return False
+    if not _locator_matches(candidate, normalized[match.end():]):
+        return False
     return f" {surname} " in f" {_title_key(surrounding)} "
 
 
+def _locator_matches(candidate: dict, after_title: str) -> bool:
+    """When a citation prints "volume, pages", the candidate must share one of them.
+
+    Commentaries, yearbook digests and corrections often copy the original's
+    title, authors and year; their volume and pages differ. Measured on real
+    Nature reference lists, this was the only false identity the title / year
+    / author rule let through. Citations without a locator (books, preprints)
+    are not affected.
+    """
+    locator = re.search(r"\b(\d{1,5})\s*(?:\(\d{1,4}\))?\s*[,:]\s*[a-z]?(\d{1,7})\b", after_title)
+    if not locator:
+        return True
+    numbers = set(re.findall(r"\d+", after_title))
+    volume = str(candidate.get("volume") or "").strip()
+    first_page = re.sub(r"^[a-z]+", "", str(candidate.get("pages") or "").split("-")[0].strip().lower())
+    return (bool(volume) and volume in numbers) or (bool(first_page) and first_page in numbers)
+
+
 def parse_sources(text: str, paths: list[tuple[Path, str]], *, folder_path: str = "",
-                  recursive: bool = False) -> tuple[list[dict], list[str]]:
-    """Validate every source before admitting a batch; do not truncate large input."""
+                  recursive: bool = False, detect_references: bool = False,
+                  include_citations: bool = True) -> tuple[list[dict], list[str]]:
+    """Validate every source before admitting a batch; do not truncate large input.
+
+    ``detect_references`` switches PDF, Word and text sources from "this file is
+    a paper / a list" to "this document cites papers": every DOI it contains
+    (printed or linked) becomes an entry, plus bibliography entries without a
+    DOI when ``include_citations`` is set. The document itself is not imported.
+    Duplicate DOIs across several documents collapse to one entry.
+    """
     from .bulk_sources import parse_bulk_source
+    from .reference_detect import SUPPORTED_SUFFIXES as DETECTABLE, detect_references as detect
 
     entries, warnings = [], []
     if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
@@ -130,7 +164,8 @@ def parse_sources(text: str, paths: list[tuple[Path, str]], *, folder_path: str 
             raise BulkInputError("A batch can contain at most 500 references; split this input.", 413)
 
     if text.strip():
-        append_parsed(parse_bulk_source(text), "Pasted text")
+        append_parsed(detect(filename="pasted.txt", data=text.encode("utf-8"), include_citations=include_citations)
+                      if detect_references else parse_bulk_source(text), "Pasted text")
     total_bytes = len(text.encode("utf-8"))
     for path, label in sorted(sources, key=lambda pair: pair[1].casefold()):
         suffix = path.suffix.lower()
@@ -143,15 +178,35 @@ def parse_sources(text: str, paths: list[tuple[Path, str]], *, folder_path: str 
         total_bytes += size
         if total_bytes > MAX_TOTAL_BYTES:
             raise BulkInputError("Combined source size exceeds 1 GB.", 413)
-        if suffix == ".pdf":
+        if detect_references and suffix in DETECTABLE:
+            append_parsed(detect(filename=label, data=path.read_bytes(), include_citations=include_citations), label)
+        elif suffix == ".pdf":
             entries.append({"query": label, "metadata": {}, "source": label, "pdf_path": str(path), "filename": Path(label).name})
         else:
             append_parsed(parse_bulk_source(filename=label, data=path.read_bytes()), label)
         if len(entries) > MAX_ENTRIES:
             raise BulkInputError("A batch can contain at most 500 references; split this input.", 413)
+    if detect_references:
+        entries, duplicates = _unique_dois(entries)
+        if duplicates:
+            warnings.append(f"{duplicates} DOI{'s' if duplicates != 1 else ''} cited in more than one document "
+                            "will be imported once.")
     if not entries:
         raise BulkInputError("No references or supported source files were found.")
     return entries, warnings
+
+
+def _unique_dois(entries: list[dict]) -> tuple[list[dict], int]:
+    """Keep the first entry per DOI, so one cited work is looked up once."""
+    seen, unique = set(), []
+    for entry in entries:
+        doi = (entry.get("metadata") or {}).get("doi")
+        if doi and doi.lower() in seen:
+            continue
+        if doi:
+            seen.add(doi.lower())
+        unique.append(entry)
+    return unique, len(entries) - len(unique)
 
 
 def _resolve(entry: dict, auto_search: bool) -> tuple[dict | None, dict]:
@@ -318,6 +373,76 @@ def _process_with_retry(entry: dict, options: dict, *, on_retry=None, cancel_eve
                 time.sleep(delay)
 
 
+def _download_pdf(item_id: int, cancel_event: threading.Event | None = None) -> dict:
+    """Phase 2: find a PDF for one saved reference; the reference itself is never at risk.
+
+    Same outcomes as the inline path in ``process_entry``. SQLite contention is
+    retried with the same bounded backoff; any other failure is reported, not raised.
+    """
+    for attempt in range(len(SQLITE_RETRY_DELAYS) + 1):
+        try:
+            item = catalog.get_item(item_id)
+            if not item:
+                return {"pdf_status": "failed", "error": "Reference was removed before its PDF search."}
+            if item.get("file_path") and Path(item["file_path"]).is_file():
+                return {"pdf": True, "pdf_status": "existing"}
+            if not item.get("doi") and item.get("item_type") != "book":
+                return {"pdf_status": "not_found", "error": "Reference saved; PDF search requires a DOI."}
+            downloaded = library.download_item(item_id)
+            if downloaded.get("file_path") and Path(downloaded["file_path"]).is_file():
+                return {"pdf": True, "pdf_status": "downloaded"}
+            return {"pdf_status": "not_found",
+                    "error": "Reference saved; " + (downloaded.get("error_msg") or "no PDF was found.")}
+        except Exception as exc:
+            if not _sqlite_contention(exc) or attempt >= len(SQLITE_RETRY_DELAYS):
+                return {"pdf_status": "failed", "error": f"Reference saved; PDF download failed: {exc}"}
+            connection = db.get_conn()
+            if connection.in_transaction:
+                connection.rollback()
+            (cancel_event.wait if cancel_event is not None else time.sleep)(SQLITE_RETRY_DELAYS[attempt])
+    return {"pdf_status": "failed", "error": "Reference saved; PDF download failed."}
+
+
+def _pdf_phase(job: dict) -> None:
+    """Download PDFs for saved references without files, a few at a time.
+
+    One download per item even when several entries matched the same
+    reference; every such record receives the outcome. Cancellation stops
+    queued downloads and lets running ones finish.
+    """
+    with _lock:
+        pending: dict[int, list[dict]] = {}
+        for record in job["records"]:
+            if record.get("item_id") and record["status"] in ("created", "matched") and not record.get("pdf"):
+                pending.setdefault(record["item_id"], []).append(record)
+                record["pdf_status"] = "queued"
+        job.update(phase="pdfs", pdf_total=len(pending), pdf_completed=0)
+    if not pending:
+        return
+
+    def work(item_id: int) -> None:
+        records = pending[item_id]
+        try:
+            with _lock:
+                if job["_cancel"].is_set():
+                    for record in records:
+                        record["pdf_status"] = "not_requested"
+                    return
+                for record in records:
+                    record["pdf_status"] = "downloading"
+            outcome = _download_pdf(item_id, job["_cancel"])
+            with _lock:
+                for record in records:
+                    record.update(outcome)
+        finally:
+            with _lock:
+                job["pdf_completed"] += 1
+            db.reset_connections()  # this pool thread's connection only
+
+    with ThreadPoolExecutor(max_workers=PDF_WORKERS, thread_name_prefix=f"bulk-pdf-{job['job_id'][:8]}") as pool:
+        list(pool.map(work, list(pending)))
+
+
 def _prune() -> None:
     """Expire completed progress records without touching stored library files."""
     now = time.time()
@@ -356,6 +481,9 @@ def _run(job_id: str) -> None:
         with _lock:
             if not job["_cancel"].is_set():
                 job["status"] = "running"
+            job["phase"] = "references"
+        # Phase 1 saves references only; PDFs follow in phase 2 (see _pdf_phase).
+        reference_options = {**job["_options"], "auto_download": False}
         for index, entry in enumerate(job["_entries"]):
             with _lock:
                 if job["_cancel"].is_set():
@@ -370,13 +498,15 @@ def _run(job_id: str) -> None:
                     with _lock:
                         job["records"][index]["retry_count"] = attempt
 
-                outcome = _process_with_retry(entry, job["_options"], on_retry=report_retry,
+                outcome = _process_with_retry(entry, reference_options, on_retry=report_retry,
                                               cancel_event=job["_cancel"])
             except Exception as exc:
                 outcome = {"status": "failed", "error": str(exc)}
             with _lock:
                 job["records"][index].update(outcome)
                 job["completed"] += 1
+        if job["_options"]["auto_download"] and not job["_cancel"].is_set():
+            _pdf_phase(job)
         with _lock:
             job["status"] = "cancelled" if job["_cancel"].is_set() else "completed"
     except Exception as exc:
@@ -389,6 +519,7 @@ def _run(job_id: str) -> None:
             shutil.rmtree(job["_temp_dir"], ignore_errors=True)
         with _lock:
             job["current"] = None
+            job["phase"] = None
             job["finished_at"] = time.time()
             job.pop("_entries", None)
 
@@ -421,6 +552,7 @@ def start_job(entries: list[dict], *, collection_id: int | None = None,
         job_id = uuid.uuid4().hex
         _jobs[job_id] = {"job_id": job_id, "status": "queued", "total": len(entries),
                          "completed": 0, "current": None, "collection": collection,
+                         "phase": None, "pdf_total": 0, "pdf_completed": 0,
                          "warnings": warnings or [], "created_at": time.time(),
                          "records": [{"index": i + 1, "query": e.get("query", ""), "source": e.get("source", ""),
                                       "status": "queued", "item_id": None, "pdf": False, "warnings": []}

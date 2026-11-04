@@ -1,0 +1,4 @@
+version,run,input,entries,references_created,metadata_not_found,pdfs_downloaded,seconds_until_all_references_saved,seconds_total,notes
+baseline (d0e6aec + detection, sequential),1,top_30_neurosciences_2021_2026.pdf,31,31,0,29,~476 (last reference saved near the end),476,"metadata, then PDF, per entry; references appear one by one"
+current two-phase (before fetch_doi retry),2,top_30_neurosciences_2021_2026.pdf,31,25,6,24,~17,268,"INVALID for comparison: Crossref rate-limited (validation benchmark ran concurrently from the same IP); revealed fetch_doi treated 429 as not found -> fixed"
+current two-phase + retry,3,top_30_neurosciences_2021_2026.pdf,31,31,0,29,15.5,283,"PDF pool of 3; same 2 PDFs unavailable (publisher 403, Sci-Hub blocked by network filter)"

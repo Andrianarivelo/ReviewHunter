@@ -228,23 +228,33 @@ def _csv_rows(rows: list[list[str]], result: dict, prefix: str) -> None:
         _add(result, query, metadata, source)
 
 
+def _check_docx_archive(archive: zipfile.ZipFile) -> None:
+    """Reject archive bombs, unsafe paths and non-Word ZIPs before reading any XML.
+
+    Shared by the list importer below and by ``reference_detect`` so both
+    readers apply identical bounds.
+    """
+    members = archive.infolist()
+    names = [member.filename for member in members]
+    if len(members) > MAX_ARCHIVE_MEMBERS or len(set(names)) != len(names):
+        raise ValueError("DOCX contains too many or duplicate archive members.")
+    if sum(member.file_size for member in members) > MAX_ARCHIVE_BYTES:
+        raise ValueError("DOCX expanded contents exceed the 20 MB limit.")
+    for member in members:
+        path = PurePosixPath(member.filename.replace("\\", "/"))
+        if path.is_absolute() or ".." in path.parts or ":" in member.filename or member.flag_bits & 1:
+            raise ValueError("DOCX contains unsafe paths or encrypted archive members.")
+        if member.file_size > 1024 * 1024 and member.file_size > max(1, member.compress_size) * 200:
+            raise ValueError("DOCX compression ratio exceeds the safe archive limit.")
+    if "word/document.xml" not in names:
+        raise ValueError("This file is not a valid DOCX document: word/document.xml is missing.")
+
+
 def _docx(data: bytes, result: dict) -> None:
     """Read body paragraphs and table rows in order without extracting files."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        members = archive.infolist()
-        names = [member.filename for member in members]
-        if len(members) > MAX_ARCHIVE_MEMBERS or len(set(names)) != len(names):
-            raise ValueError("DOCX contains too many or duplicate archive members.")
-        if sum(member.file_size for member in members) > MAX_ARCHIVE_BYTES:
-            raise ValueError("DOCX expanded contents exceed the 20 MB limit.")
-        for member in members:
-            path = PurePosixPath(member.filename.replace("\\", "/"))
-            if path.is_absolute() or ".." in path.parts or ":" in member.filename or member.flag_bits & 1:
-                raise ValueError("DOCX contains unsafe paths or encrypted archive members.")
-            if member.file_size > 1024 * 1024 and member.file_size > max(1, member.compress_size) * 200:
-                raise ValueError("DOCX compression ratio exceeds the safe archive limit.")
-        if "word/document.xml" not in names:
-            raise ValueError("This file is not a valid DOCX document: word/document.xml is missing.")
+        _check_docx_archive(archive)
+        names = archive.namelist()
         if any(re.match(r"word/(?:footnotes|endnotes|header\d*|footer\d*)\.xml$", name) for name in names):
             result["warnings"].append("DOCX imports the main document body only; headers, footers, footnotes and endnotes are excluded.")
         with archive.open("word/document.xml") as document:
