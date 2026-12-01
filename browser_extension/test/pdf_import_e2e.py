@@ -67,14 +67,22 @@ async def viewer_scenario(extension_id: str, debug_port: int, server: str,
 
     async def set_file_access(allowed: bool):
         """Use the same Chromium configuration setting as the extension details page."""
+        allowed_js = json.dumps(allowed)
         await cfg.eval("chrome.developerPrivate.updateExtensionConfiguration("
-                       f"{{extensionId: '{extension_id}', fileAccess: {json.dumps(allowed)}}}).then(() => true)")
+                       f"{{extensionId: '{extension_id}', fileAccess: {allowed_js}}}).then(() => true)")
+
+        async def enabled():
+            return await cfg.eval("chrome.developerPrivate.getExtensionsInfo({includeDisabled: true}).then(list => "
+                                  f"list.some(ext => ext.id === '{extension_id}' && ext.state === 'ENABLED'"
+                                  f" && ext.fileAccess?.isActive === {allowed_js}))")
+
         # Chromium unloads extension pages when the permission changes.
+        await wait_for(enabled, f"the reloaded extension with file access = {allowed}")
         options, _ = await open_tab(debug_port, f"chrome-extension://{extension_id}/src/options/options.html")
 
         async def applied():
             return await options.eval(
-                f"chrome.extension?.isAllowedFileSchemeAccess().then(value => value === {json.dumps(allowed)})")
+                f"chrome.extension?.isAllowedFileSchemeAccess().then(value => value === {allowed_js})")
 
         await wait_for(applied, f"file access = {allowed}")
         return options
