@@ -1,6 +1,8 @@
 /* Popup layout: compact 380 px panel. Shared tokens/controls live in ../ui/common.css. */
 
 body { width: 380px; min-height: 180px; background: var(--bg); }
+body.import-page { width: min(100%, 460px); margin: 28px auto; }
+body.import-page .bar { position: static; }
 
 /* Header */
 .bar {
@@ -62,6 +64,14 @@ main { padding: 12px 14px 4px; }
 .chips-row:empty { display: none; }
 .pdf-badge { background: var(--err-soft); color: var(--err-ink); }
 .pdf-name { margin: 8px 0 2px; font-weight: 650; font-size: 14px; word-break: break-word; }
+.file-fallback { display: grid; gap: 8px; margin-top: 10px; }
+.file-fallback p { margin: 0; color: var(--text-2); }
+.file-title { margin: 0 0 12px; font-size: 16px; }
+#pdf-file-input { display: block; width: 100%; margin-top: 6px; color: var(--text-2); font: inherit; }
+#pdf-file-input::file-selector-button {
+  margin-right: 8px; padding: 6px 9px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 6px; cursor: pointer; font: inherit;
+}
 
 /* Multiple */
 .multi-head { display: flex; align-items: center; gap: 10px; padding: 0 2px 8px 10px; }

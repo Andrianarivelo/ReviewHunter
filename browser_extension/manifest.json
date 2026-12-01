@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ReviewHunter Connector",
   "short_name": "ReviewHunter",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Save references and their PDFs from any web page into ReviewHunter, and start and open ReviewHunter from the browser.",
   "minimum_chrome_version": "116",
   "icons": {

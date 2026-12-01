@@ -11,13 +11,22 @@
  */
 
 import { detectPdf } from "../extract/index.js";
-import { isLikelyPdfUrl } from "../shared/identifiers.js";
+import { isLikelyPdfUrl, isLocalPdfUrl } from "../shared/identifiers.js";
 
 
 // Firefox and Safari: their promise-based `browser.*` API; Chrome and Edge: `chrome.*` (also promises in MV3).
 const chrome = globalThis.browser ?? globalThis.chrome;
 /** URL schemes where injection is impossible or pointless. */
 const UNSUPPORTED = /^(chrome|chrome-extension|edge|about|devtools|view-source|data|blob|javascript|file):/i;
+
+/** Check the browser's user-controlled permission to read local files. */
+export async function hasLocalFileAccess() {
+  try {
+    return !!(await chrome.extension?.isAllowedFileSchemeAccess?.());
+  } catch (_) {
+    return false;
+  }
+}
 
 /**
  * Injected function (isolated world). Self-contained by design.
@@ -60,6 +69,10 @@ export async function detectInTab(tabId) {
     return { kind: "none", items: [], url: "", error: "tab not found" };
   }
   const url = tab.url || tab.pendingUrl || "";
+  // A local PDF is recognizable from its URL even when the viewer blocks scripts.
+  if (isLocalPdfUrl(url)) {
+    return { ...detectPdf(url), fileAccess: await hasLocalFileAccess() };
+  }
   if (!url || UNSUPPORTED.test(url)) {
     return { kind: "none", items: [], url, error: "This kind of page cannot be read by extensions." };
   }

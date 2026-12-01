@@ -7,12 +7,16 @@
  */
 
 import * as api from "../api.js";
-import { getSettings } from "../settings.js";
+import { getSettings, setSettings } from "../settings.js";
 import { yearOf } from "../extract/normalize.js";
+import { runPickedPdf } from "../core/save.js";
+import { isLocalPdfUrl } from "../shared/identifiers.js";
 
 
 // Firefox and Safari: their promise-based `browser.*` API; Chrome and Edge: `chrome.*` (also promises in MV3).
 const chrome = globalThis.browser ?? globalThis.chrome;
+const pageParams = new URLSearchParams(location.search);
+const fileImportPage = pageParams.get("import") === "pdf";
 /** Short labels for Zotero item types. */
 const TYPE_LABELS = {
   journalArticle: "Journal article", book: "Book", bookSection: "Book section", conferencePaper: "Conference paper",
@@ -58,12 +62,12 @@ async function send(msg) {
 /**
  * Show exactly one of the main state sections.
  *
- * @param {string} name  Section suffix: loading | offline | none | single | multi | pdf | progress.
+ * @param {string} name  Section suffix, e.g. loading, pdf, file or progress.
  * @returns {void}
  */
 function showState(name) {
   for (const s of document.querySelectorAll("main > .state")) s.hidden = s.id !== `state-${name}`;
-  const editable = ["single", "multi", "pdf"].includes(name);
+  const editable = ["single", "multi", "file"].includes(name) || (name === "pdf" && state.detection.fileAccess !== false);
   $("options").hidden = !editable;
   $("footer").hidden = !editable;
 }
@@ -176,7 +180,7 @@ async function init(opts = {}) {
   showState("loading");
   if (await finishUpdateIfStale()) return;
   state.settings = await getSettings();
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = fileImportPage ? await chrome.tabs.getCurrent() : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   state.tab = tab;
 
   // Always a fresh ping (a few ms locally): the 20 s cache that keeps the toolbar badge cheap could
@@ -200,7 +204,7 @@ async function init(opts = {}) {
   }
 
   const [det, collections, tags] = await Promise.all([
-    tab ? send({ type: "detect", tabId: tab.id }).catch((e) => ({ kind: "none", items: [], error: e.message })) : { kind: "none", items: [] },
+    !fileImportPage && tab ? send({ type: "detect", tabId: tab.id }).catch((e) => ({ kind: "none", items: [], error: e.message })) : { kind: "none", items: [] },
     api.getCollections().catch(() => []),
     api.getTags().catch(() => []),
   ]);
@@ -209,13 +213,21 @@ async function init(opts = {}) {
   state.tags = tags;
 
   // lastCollectionId: null = never saved yet (use the default), 0 = library root, n = collection id.
-  const remembered = state.settings.lastCollectionId ?? state.settings.defaultCollectionId;
+  const remembered = fileImportPage && pageParams.has("collection")
+    ? Number(pageParams.get("collection"))
+    : state.settings.lastCollectionId ?? state.settings.defaultCollectionId;
   state.collectionId = collections.some((c) => c.id === remembered) ? remembered : null;
   $("opt-pdf").checked = !!state.settings.attachPdf;
   $("opt-enrich").checked = !!state.settings.improveMetadata;
   renderCollectionButton();
 
-  if (det.kind === "single") renderSingle(det);
+  if (fileImportPage) {
+    $("sw-pdf").hidden = true;
+    $("sw-enrich").hidden = true;
+    $("save-label").textContent = "Import PDF";
+    $("btn-save").disabled = !$("pdf-file-input").files.length;
+    showState("file");
+  } else if (det.kind === "single") renderSingle(det);
   else if (det.kind === "multiple") renderMultiple(det);
   else if (det.kind === "pdf") await renderPdf(det);
   else {
@@ -362,11 +374,14 @@ async function renderPdf(det) {
   $("pdf-name").textContent = it.title || "PDF document";
   $("pdf-doi").hidden = !(it.doi || it.arxiv_id);
   $("pdf-doi").textContent = it.doi ? `doi:${it.doi}` : it.arxiv_id ? `arXiv:${it.arxiv_id}` : "";
-  $("pdf-hint").textContent = it.doi || it.arxiv_id ? "Metadata will be resolved from the identifier" : "Metadata will be read from the PDF";
+  $("pdf-hint").textContent = isLocalPdfUrl(det.url) ? "Local file" : "Metadata will be read from the PDF";
+  $("pdf-file-fallback").hidden = det.fileAccess !== false;
   $("sw-pdf").hidden = true;
   $("sw-enrich").hidden = true;
+  $("btn-save").disabled = false;
   $("save-label").textContent = "Save PDF";
   showState("pdf");
+  if (isLocalPdfUrl(det.url)) return;
   if (it.doi) api.lookup({ doi: it.doi }).then((r) => showInLibrary($("pdf-inlib"), r)).catch(() => {});
 
   const pending = await send({ type: "pending", url: det.url, doi: it.doi }).catch(() => []);
@@ -568,21 +583,48 @@ function startSave() {
   if (state.saving || !state.detection) return;
   const det = state.detection;
   if (det.kind === "multiple" && !state.selected.size) return;
+  const file = fileImportPage ? $("pdf-file-input").files[0] : null;
+  if (fileImportPage && !file) return;
   // Pending text in the tag box counts as a tag.
   if ($("tag-input").value.trim()) addTag($("tag-input").value);
+  const destination = {
+    collectionId: state.collectionId,
+    tags: state.selectedTags,
+    note: $("note").hidden ? "" : $("note").value.trim(),
+  };
+  if (file) {
+    beginSave("Importing PDF");
+    runPickedPdf(file, destination, renderSteps).then(async (result) => {
+      if (result.ok) await setSettings({ lastCollectionId: destination.collectionId || 0 }).catch(() => {});
+      await finishSave(result, "save");
+    });
+    return;
+  }
   const request = {
     tabId: state.tab ? state.tab.id : null,
     detection: det,
     selected: [...state.selected].sort((a, b) => a - b),
     overrides: det.kind === "single" && $("single-title").value.trim() ? { title: $("single-title").value.trim() } : {},
-    collectionId: state.collectionId,
-    tags: state.selectedTags,
-    note: $("note").hidden ? "" : $("note").value.trim(),
+    ...destination,
     attachPdf: $("opt-pdf").checked,
     enrich: $("opt-enrich").checked,
     snapshot: !!state.settings.saveSnapshot,
   };
   runPort("save", request);
+}
+
+/** Open a stable file-picker tab in this window. Only the collection ID is carried over. */
+async function openPdfPicker() {
+  const url = new URL(chrome.runtime.getURL("src/popup/popup.html"));
+  url.searchParams.set("import", "pdf");
+  url.searchParams.set("collection", String(state.collectionId || 0));
+  await chrome.tabs.create({ url: url.href, windowId: state.tab?.windowId });
+}
+
+/** Close the picker tab or dismiss the toolbar popup. */
+async function closeView() {
+  if (fileImportPage && state.tab) await chrome.tabs.remove(state.tab.id);
+  else window.close();
 }
 
 /**
@@ -604,35 +646,52 @@ function startAttachPending(pending) {
  * @returns {void}
  */
 function runPort(type, request) {
-  state.saving = true;
-  $("progress-title").textContent = type === "save" ? "Saving to ReviewHunter" : "Attaching PDF";
-  $("steps").replaceChildren();
-  $("progress-actions").hidden = true;
-  $("result").hidden = true;
-  showState("progress");
+  beginSave(type === "save" ? "Saving to ReviewHunter" : "Attaching PDF");
   const port = chrome.runtime.connect({ name: "rh-save" });
+  let completed = false;
   port.onMessage.addListener(async (msg) => {
     if (msg.type === "progress") renderSteps(msg.steps);
     if (msg.type === "done") {
-      state.savedIds = msg.result.itemIds || [];
+      completed = true;
       port.disconnect();
-      const hadError = [...$("steps").children].some((li) => li.classList.contains("error"));
-      $("progress-title").textContent = msg.result.ok ? "Checking the library" : "Not saved";
-      await showVerifiedResult(msg.result, hadError, type);
-      state.saving = false;
-      $("progress-actions").hidden = false;
-      $("btn-open-app").hidden = !state.savedIds.length;
-      $("btn-done").focus();
+      await finishSave(msg.result, type);
     }
   });
   port.onDisconnect.addListener(() => {
-    if (state.saving) {
+    if (!completed) {
       state.saving = false;
+      $("btn-open-app").hidden = true;
       $("progress-title").textContent = "Connection to the extension was lost";
       $("progress-actions").hidden = false;
     }
   });
   port.postMessage({ type, request });
+}
+
+/** Reset the progress view for either an extension save or a direct file upload. */
+function beginSave(label) {
+  state.saving = true;
+  $("progress-title").textContent = label;
+  $("steps").replaceChildren();
+  $("progress-actions").hidden = true;
+  $("btn-progress-file").hidden = true;
+  $("btn-file-back").hidden = true;
+  $("result").hidden = true;
+  showState("progress");
+}
+
+/** Verify the result before exposing the library and recovery actions. */
+async function finishSave(result, type) {
+  state.savedIds = result.itemIds || [];
+  const hadError = [...$("steps").children].some((li) => li.classList.contains("error"));
+  $("progress-title").textContent = result.ok ? "Checking the library" : "Not saved";
+  await showVerifiedResult(result, hadError, type);
+  state.saving = false;
+  $("progress-actions").hidden = false;
+  $("btn-open-app").hidden = !state.savedIds.length;
+  $("btn-progress-file").hidden = !result.choosePdf;
+  $("btn-file-back").hidden = !fileImportPage || result.ok;
+  $("btn-done").focus();
 }
 
 /**
@@ -737,6 +796,10 @@ function renderSteps(steps) {
  * @returns {void}
  */
 function bindEvents() {
+  if (fileImportPage) {
+    document.body.classList.add("import-page");
+    document.title = "Import PDF | ReviewHunter";
+  }
   $("btn-settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
   $("btn-offline-settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
   $("btn-retry").addEventListener("click", () => init({ force: true }));
@@ -744,17 +807,22 @@ function bindEvents() {
     // Opens (starting it if needed) the library in THIS window, next to the page being read.
     $("btn-library").disabled = true;
     const res = await send({ type: "openApp", windowId: state.tab && state.tab.windowId });
-    if (res && res.ok) window.close();
+    if (res && res.ok) await closeView();
     else {
       $("btn-library").disabled = false;
       init({ force: true, noStart: true });
     }
   });
   $("btn-save").addEventListener("click", startSave);
-  $("btn-done").addEventListener("click", () => window.close());
+  for (const id of ["btn-none-file", "btn-pdf-file", "btn-progress-file"]) {
+    $(id).addEventListener("click", () => openPdfPicker());
+  }
+  $("pdf-file-input").addEventListener("change", (e) => { $("btn-save").disabled = !e.target.files.length; });
+  $("btn-file-back").addEventListener("click", () => showState("file"));
+  $("btn-done").addEventListener("click", closeView);
   $("btn-open-app").addEventListener("click", async () => {
     await send({ type: "openApp", itemId: state.savedIds[0], windowId: state.tab && state.tab.windowId });
-    window.close();
+    await closeView();
   });
 
   const ta = $("single-title");

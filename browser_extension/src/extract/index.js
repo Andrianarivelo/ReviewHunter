@@ -188,15 +188,16 @@ export function detect(doc, url, ctx = {}) {
  * @returns {Detection} Detection with kind "pdf".
  */
 export function detectPdf(url) {
-  const doi = doiFromUrl(url);
-  const arxiv = arxivIdFrom(url);
+  const local = /^file:/i.test(url);
+  const doi = local ? "" : doiFromUrl(url);
+  const arxiv = local ? "" : arxivIdFrom(url);
   const name = fileNameFromUrl(url).replace(/\.pdf$/i, "").replace(/[_-]+/g, " ");
   const item = finishItem({
     item_type: doi || arxiv ? (arxiv && !doi ? "preprint" : "journalArticle") : "document",
     title: name || "PDF document",
     doi,
     arxiv_id: arxiv,
-    url: arxiv ? `https://arxiv.org/abs/${arxiv}` : url,
+    url: local ? undefined : arxiv ? `https://arxiv.org/abs/${arxiv}` : url,
     pdf_url: url,
     _pdfCandidates: [url],
   });

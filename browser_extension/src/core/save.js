@@ -6,12 +6,12 @@
  */
 
 import * as api from "../api.js";
-import { acquirePdf, shortUrl } from "./pdf.js";
+import { acquirePdf, fetchInWorker, MAX_PDF_BYTES, shortUrl } from "./pdf.js";
 import { acquireFromShadowLibraries, openForUser } from "./shadow.js";
-import { snapshotHtml } from "./detect.js";
+import { hasLocalFileAccess, snapshotHtml } from "./detect.js";
 import { toPayload } from "../extract/index.js";
 import { addPending, removePending, getSettings } from "../settings.js";
-import { fileNameFromUrl } from "../shared/identifiers.js";
+import { fileNameFromUrl, isLocalPdfUrl } from "../shared/identifiers.js";
 
 /** Item types for which an HTML snapshot makes sense. */
 const WEB_TYPES = new Set(["webpage", "blogPost", "newspaperArticle", "magazineArticle", "encyclopediaArticle", "forumPost"]);
@@ -244,6 +244,19 @@ export async function runSave(req, onProgress) {
  */
 async function savePdfTab(req, progress, common) {
   const det = req.detection;
+  if (isLocalPdfUrl(det.url)) {
+    progress.set("pdf", { state: "running", label: "Reading the local PDF" });
+    const res = await hasLocalFileAccess()
+      ? await fetchInWorker(det.url.split("#")[0])
+      : { ok: false, error: "The browser has restricted access to local files" };
+    if (!res.ok) {
+      progress.set("pdf", { state: "error", label: "Couldn't read the local PDF", detail: res.error });
+      return { ok: false, itemIds: [], message: "Choose the PDF file to import it.", choosePdf: true };
+    }
+    progress.set("pdf", { state: "done", label: "PDF read from disk", detail: formatBytes(res.bytes.length) });
+    return await importPdf(new Blob([res.bytes], { type: "application/pdf" }), fileNameFromUrl(det.url), common, {}, progress);
+  }
+
   const item = { ...(det.items || [])[0], ...(req.overrides || {}) };
   const settings = await getSettings();
   progress.set("pdf", { state: "running", label: "Downloading this PDF" });
@@ -251,22 +264,47 @@ async function savePdfTab(req, progress, common) {
   const res = await acquirePdf(candidates, { tabId: req.tabId, allowBackgroundTab: !!settings.useBackgroundTab, onStep: (t) => progress.set("pdf", { detail: t }) });
   if (!res.ok) {
     const last = res.attempts[res.attempts.length - 1];
-    const fallback = "Reopen the PDF from the article page to refresh its link, or save it with the PDF viewer's download button and import that file into ReviewHunter.";
+    const fallback = "Reopen the PDF from the article page to refresh its link, or download it and choose the file.";
     progress.set("pdf", { state: "error", label: "Couldn't read this PDF", detail: `${last ? `${last.via}: ${last.error}. ` : ""}${fallback}` });
-    return { ok: false, itemIds: [], message: fallback };
+    return { ok: false, itemIds: [], message: fallback, choosePdf: true };
   }
   progress.set("pdf", { state: "done", label: `PDF downloaded via ${res.via}`, detail: formatBytes(res.bytes.length) });
 
-  progress.set("up", { state: "running", label: "Reading PDF metadata and matching its reference" });
   const metadata = toPayload(item);
   delete metadata.pdf_url;
-  const out = await api.importPdf(new Blob([res.bytes], { type: "application/pdf" }), fileNameFromUrl(res.finalUrl || det.url), common.collection_id, {
-    metadata, sourceUrl: res.finalUrl || det.url, tags: common.tags, note: common.note,
-  });
+  const sourceUrl = res.finalUrl || det.url;
+  return await importPdf(new Blob([res.bytes], { type: "application/pdf" }), fileNameFromUrl(sourceUrl), common, { metadata, sourceUrl }, progress);
+}
+
+/**
+ * Import a PDF chosen in the browser file picker. Pass the File directly into
+ * multipart upload because Chrome's extension messages cannot carry File objects.
+ *
+ * @param {File} file  User-selected PDF.
+ * @param {{collectionId: ?number, tags: string[], note: string}} destination
+ * @param {(steps: Step[]) => void} onProgress
+ * @returns {Promise<{ok: boolean, itemIds: number[], message: string}>}
+ */
+export async function runPickedPdf(file, destination, onProgress) {
+  const progress = new Progress(onProgress);
+  try {
+    if (file.size > MAX_PDF_BYTES) throw new Error("PDF exceeds the 200 MB import limit");
+    const common = { collection_id: destination.collectionId, tags: destination.tags, note: destination.note };
+    return await importPdf(file, file.name, common, {}, progress);
+  } catch (e) {
+    progress.set("up", { state: "error", label: "Import failed", detail: e.message });
+    return { ok: false, itemIds: [], message: e.message };
+  }
+}
+
+/** Match the uploaded PDF to its canonical reference and report the server's result. */
+async function importPdf(blob, filename, common, options, progress) {
+  progress.set("up", { state: "running", label: "Reading PDF metadata and matching its reference" });
+  const out = await api.importPdf(blob, filename, common.collection_id, { ...options, tags: common.tags, note: common.note });
   if (!out.imported || !out.item_ids?.length) throw new Error("the server did not confirm the PDF import");
   for (const id of out.item_ids) await removePending(id);
   const result = out.results?.[0];
-  const message = result?.metadata_status === "partial" ? "PDF saved; some metadata could not be verified" : "PDF saved";
+  const message = result?.metadata_status === "partial" ? "PDF saved. Some metadata could not be verified." : "PDF saved";
   progress.set("up", { state: "done", label: result?.metadata_status === "partial" ? message : "PDF attached to its reference", detail: result?.title || "" });
   return { ok: true, itemIds: out.item_ids, message };
 }

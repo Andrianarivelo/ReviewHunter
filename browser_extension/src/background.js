@@ -22,7 +22,7 @@ import { acquirePdf } from "./core/pdf.js";
 import { runHandoff } from "./core/handoff.js";
 import { startServer, openAppInWindow } from "./core/launch.js";
 import { getSettings, setSettings, getPending, matchPending, removePending } from "./settings.js";
-import { identifiersInText, isLikelyPdfUrl, fileNameFromUrl, doiFromUrl, shadowLibraryKind } from "./shared/identifiers.js";
+import { identifiersInText, isLikelyPdfUrl, isLocalPdfUrl, fileNameFromUrl, doiFromUrl, shadowLibraryKind } from "./shared/identifiers.js";
 
 
 // Firefox and Safari: their promise-based `browser.*` API; Chrome and Edge: `chrome.*` (also promises in MV3).
@@ -109,7 +109,8 @@ function scheduleBadge(tabId, delay = 400) {
 async function updateBadge(tabId) {
   const status = await getStatus();
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab || !tab.active || !/^https?:/i.test(tab.url || "")) {
+  const localPdf = isLocalPdfUrl(tab?.url);
+  if (!tab?.active || (!localPdf && !/^https?:/i.test(tab.url || ""))) {
     await chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
     return;
   }
@@ -117,7 +118,7 @@ async function updateBadge(tabId) {
   const det = await detectInTab(tabId);
   const count = det.kind === "multiple" ? det.items.length : det.kind === "single" || det.kind === "pdf" ? 1 : 0;
   const scholarly = det.kind === "multiple" || det.kind === "pdf" || (det.kind === "single" && det.scholarly);
-  if (status.online && scholarly && (det.kind === "single" || det.kind === "pdf")) {
+  if (status.online && scholarly && !localPdf && (det.kind === "single" || det.kind === "pdf")) {
     const saved = await savedState(det.items[0]);
     if (saved) {
       await showSavedBadge(tabId, saved);

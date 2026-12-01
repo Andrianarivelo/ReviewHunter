@@ -73,6 +73,7 @@
         <div class="empty-icon"><svg><use href="#i-library"/></svg></div>
         <h2>Nothing to save here</h2>
         <p id="none-reason">This page cannot be read by extensions.</p>
+        <div class="row"><button id="btn-none-file" class="btn" type="button">Import a PDF file</button></div>
       </div>
     </section>
 
@@ -119,9 +120,22 @@
         <div id="pdf-name" class="pdf-name"></div>
         <div class="chips-row"><span id="pdf-doi" class="chip mono" hidden></span></div>
       </div>
+      <div id="pdf-file-fallback" class="file-fallback" hidden>
+        <p>Choose the PDF from your computer to import it.</p>
+        <button id="btn-pdf-file" class="btn primary" type="button">Choose PDF file</button>
+      </div>
       <div id="pending-box" class="pending" hidden>
         <div class="pending-head"><svg><use href="#i-paperclip"/></svg>Waiting for their PDF</div>
         <ul id="pending-list"></ul>
+      </div>
+    </section>
+
+    <!-- File picker in a regular tab so it stays open while the system picker has focus. -->
+    <section id="state-file" class="state" hidden>
+      <div class="card">
+        <h2 class="file-title">Import a PDF</h2>
+        <label class="lbl" for="pdf-file-input">PDF file</label>
+        <input id="pdf-file-input" type="file" accept=".pdf,application/pdf">
       </div>
     </section>
 
@@ -171,6 +185,8 @@
       </div>
       <ul id="steps" class="steps"></ul>
       <div id="progress-actions" class="row gap end" hidden>
+        <button id="btn-progress-file" class="btn" type="button" hidden>Choose PDF file</button>
+        <button id="btn-file-back" class="btn" type="button" hidden>Back to import</button>
         <button id="btn-open-app" class="btn" type="button"><svg class="ico"><use href="#i-open"/></svg>Open in ReviewHunter</button>
         <button id="btn-done" class="btn primary" type="button">Done</button>
       </div>

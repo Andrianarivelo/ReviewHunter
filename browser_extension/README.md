@@ -72,11 +72,15 @@ ReviewHunter once from its shortcut. Real-browser test: `tools/extension_launch_
 | --- | --- |
 | Article page (ScienceDirect, Springer, Nature, Wiley, PubMed, PMC, arXiv, bioRxiv, IEEE, JSTOR...) | Popup shows the item, type, authors, DOI and whether it is already in the library. **Save** stores metadata, then downloads the PDF with your session and attaches it. |
 | Search results (Google Scholar, PubMed, CrossRef) or any page listing 2+ DOIs | Checkbox list; selected entries are saved (identifier-only entries are resolved by the server). |
-| A PDF tab | **Save PDF**. With a DOI / arXiv id in the URL, metadata is resolved and the PDF attached; otherwise the PDF is imported and ReviewHunter reads its metadata. If an earlier save could not get its PDF, the popup proposes **Attach** to that item. |
+| A web PDF tab | Choose a collection and click **Save PDF**. ReviewHunter identifies the document and attaches it to its matching reference. If an earlier save could not get its PDF, the popup proposes **Attach** to that item. |
+| A local PDF tab | Click **Save PDF** if the browser grants file access. Otherwise click **Choose PDF file**, select the PDF, choose a collection and click **Import PDF**. Both routes import the full document. |
 | Any other page | Saved as a web page (optional HTML snapshot, see Options). |
 
 - Keyboard: **Ctrl+Shift+Y** (macOS: Cmd+Shift+Y) opens the popup, **Enter** saves.
   Change it at `chrome://extensions/shortcuts`.
+- To enable direct local PDF saving in Chrome, Edge, or Brave, right-click the ReviewHunter icon,
+  open **Manage extension**, and turn on **Allow access to file URLs**. The file picker works
+  with this setting off.
 - Right-click menus: *Save page*, *Save link* (DOI / arXiv / PubMed links are
   resolved, `.pdf` links are downloaded in the browser and imported),
   *Add selection as identifiers*.

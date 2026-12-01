@@ -201,6 +201,11 @@ export function isLikelyPdfUrl(url) {
     || /\/stable\/pdf\//.test(p);
 }
 
+/** Match a local PDF path, including viewer fragments such as #page=4. */
+export function isLocalPdfUrl(url) {
+  return /^file:[^?#]*\.pdf(?:[?#]|$)/i.test(url || "");
+}
+
 /**
  * Identify every identifier (DOI, arXiv, PMID with explicit prefix) in a text.
  * Used for "Add selection as identifiers" and for classifying links.
