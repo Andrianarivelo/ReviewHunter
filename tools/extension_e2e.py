@@ -5,7 +5,7 @@ upload to /connector/attachment -> status relayed to the server. No fake Chrome 
 
 Steps
   1. copy browser_extension/ to a temporary folder and let its content script match the test
-     server address (the shipped manifest only matches the default port 8765);
+     server address (the shipped manifest only matches 8765 and its fallback ports 8767-8774);
   2. start Chrome headless=new with --load-extension, a throw-away profile and a DevTools port;
   3. open the extension's options page and point it at the test server (chrome.storage.local);
   4. open the ReviewHunter page; the bridge announces itself ("hello");

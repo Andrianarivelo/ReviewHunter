@@ -15,7 +15,7 @@ followed by --wait seconds. Use --shot-each to save one screenshot per step.
 Console errors and uncaught exceptions are printed at the end (exit code 2 if any).
 ``--insights --fixture <fixture.json>`` checks all four maps against a disposable
 library made by ``tools/insight_fixture.py``, saving one PNG per map and a JSON
-validation report beside ``--out``. It refuses to run these checks on port 8765.
+validation report beside ``--out``. It runs these checks only against the isolated dev server on port 8775.
 """
 from __future__ import annotations
 
