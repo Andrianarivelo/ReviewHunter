@@ -26,6 +26,8 @@ log = logging.getLogger("doihunter.server")
 app = FastAPI(title="ReviewHunter", version=__version__)
 
 # Loopback-only hardening: rejects foreign Host headers and cross-site writes (see security.py).
+# config.PORT is the port actually served: __main__ sets it (a fallback port when another program holds
+# 8765, see ports.py) before this module is imported, so the app page's own Origin is trusted there too.
 _trusted_ports = {config.PORT, int(config.get_settings().get("https_port") or 8766)}
 app.add_middleware(NoStoreApi)
 app.add_middleware(LocalOriginGuard, ports=_trusted_ports)
@@ -203,6 +205,7 @@ class CollectionIn(BaseModel):
     name: str
     parent_id: Optional[int] = None
     color: Optional[str] = None
+    reuse_existing: bool = False      # a same-named sibling is returned instead of a twin ("existing": true)
 
 
 class CollectionPatch(BaseModel):
@@ -270,6 +273,14 @@ def api_collections() -> list[dict]:
 def api_create_collection(body: CollectionIn) -> dict:
     if not body.name.strip():
         raise HTTPException(400, "name required")
+    if body.reuse_existing:
+        try:
+            made, existing = library.find_or_create_collection(body.name, body.parent_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        return {**made, "existing": existing}
     return library.create_collection(body.name, body.parent_id, body.color)
 
 
@@ -695,16 +706,41 @@ async def api_books_add(body: BookIn) -> dict:
 
 @app.websocket("/ws/jobs")
 async def ws_jobs(ws: WebSocket) -> None:
+    """Live events to the app page.
+
+    Two tasks: one forwards bus events, one listens to the socket so a disconnect is noticed at once.
+    Waiting on the event queue alone never noticed a closed tab, so the handler outlived its socket and
+    uvicorn's graceful shutdown waited for it forever: Settings > Restart then left the old process
+    alive (and, since 2.13, holding the library lock).
+    """
     await ws.accept()
     q = await bus.subscribe()
-    try:
-        await ws.send_text(json.dumps({"event": "hello"}))
+
+    async def forward() -> None:
         while True:
             msg = await q.get()
             await ws.send_text(json.dumps(msg, default=str))
-    except WebSocketDisconnect:
+
+    async def watch() -> None:
+        while True:
+            if (await ws.receive())["type"] == "websocket.disconnect":
+                return
+
+    tasks: set[asyncio.Task] = set()
+    try:
+        await ws.send_text(json.dumps({"event": "hello"}))
+        tasks = {asyncio.create_task(forward()), asyncio.create_task(watch())}
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            try:
+                await t
+            except (asyncio.CancelledError, WebSocketDisconnect, RuntimeError, Exception):
+                pass
         bus.unsubscribe(q)
 
 

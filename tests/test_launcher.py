@@ -158,14 +158,102 @@ def test_stale_old_version_is_replaced(env, tmp_path):
             old.kill()
 
 
-def test_foreign_program_is_never_killed(env):
+def _post_json(port, path, body, headers=None):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def _fallback_ports(port):
+    return [port + d for d in range(2, 10)]
+
+
+def test_foreign_program_keeps_its_port_and_reviewhunter_moves(env):
+    """Another program on the preferred port (the user's case: a different project's server on 8765) is
+    never touched: ReviewHunter starts on the next free port, stays single instance there, trusts that
+    origin for writes and WebSockets, and comes back on the same port after Settings > Restart."""
+    port = env["port"]
+    fallback = None
+    with socket.socket() as blocker:     # accepts connections and never answers: the worst kind of neighbour
+        blocker.bind(("127.0.0.1", port))
+        blocker.listen()
+        try:
+            result = _launch(env["env"])
+            assert result.returncode == 0, result.stderr + result.stdout
+            assert "used by another program" in result.stdout
+            fallback = json.loads((env["home"] / "server.json").read_text(encoding="utf-8"))["port"]
+            assert fallback in _fallback_ports(port)
+            info = _instance(fallback)
+            assert info and info["port"] == fallback and info["preferred_port"] == port
+            assert os.path.normcase(info["library"]) == os.path.normcase(str(env["home"].resolve()))
+            with socket.create_connection(("127.0.0.1", port), timeout=3):
+                pass                                                    # the other program still listens
+
+            again = _launch(env["env"])                                 # second click: same server, same port
+            assert again.returncode == 0 and "already running" in again.stdout and f":{fallback}" in again.stdout
+            assert _instance(fallback)["pid"] == info["pid"]
+
+            # The Origin guard trusts the port really served, not the other program's port.
+            own = {"Origin": f"http://127.0.0.1:{fallback}"}
+            assert _post_json(fallback, "/api/collections", {"name": "From the app page"}, own) == 200
+            assert _post_json(fallback, "/api/collections", {"name": "From the other program"},
+                              {"Origin": f"http://127.0.0.1:{port}"}) == 403
+            from websockets.sync.client import connect
+
+            with connect(f"ws://127.0.0.1:{fallback}/ws/jobs", origin=f"http://127.0.0.1:{fallback}",
+                         open_timeout=10, proxy=None):
+                pass
+
+            assert _post(fallback, "/api/system/restart", own) == 200    # Settings > Restart
+            end = time.time() + 90
+            now = None
+            while time.time() < end:
+                now = _instance(fallback)
+                if now and now["pid"] != info["pid"]:
+                    break
+                time.sleep(0.3)
+            assert now and now["pid"] != info["pid"], "restart did not come back on the same fallback port"
+        finally:
+            if fallback:
+                _post(fallback, "/api/system/shutdown")
+                _wait_free(fallback)
+
+
+def test_every_port_taken_is_reported_not_forced(env):
+    port = env["port"]
+    blockers = []
+    try:
+        for p in [port, *_fallback_ports(port)]:
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.1", p))
+                s.listen()
+            except OSError:
+                s.close()                      # already taken by someone else: counts as taken too
+                continue
+            blockers.append(s)
+        env["env"]["REVIEWHUNTER_LAUNCHER_SETTLE"] = "1"
+        result = _launch(env["env"], timeout=60)
+    finally:
+        for s in blockers:
+            s.close()
+    out = result.stderr + result.stdout
+    assert result.returncode == 1 and "all used by other programs" in out and f"{port}, {port + 2}-{port + 9}" in out
+
+
+def test_explicit_port_stays_strict(env):
+    """python -m doi_hunter_web --port N means exactly N (developers, tests): no silent move."""
     port = env["port"]
     with socket.socket() as blocker:
         blocker.bind(("127.0.0.1", port))
         blocker.listen()
-        env["env"]["REVIEWHUNTER_LAUNCHER_SETTLE"] = "1"
-        result = _launch(env["env"], timeout=60)
-    assert result.returncode == 1 and "another program" in (result.stderr + result.stdout)
+        out = subprocess.run([sys.executable, "-m", "doi_hunter_web", "--no-browser", "--port", str(port)],
+                             cwd=ROOT, env=env["env"], capture_output=True, text=True, timeout=120)
+    assert out.returncode != 0 and "used by another program" in (out.stderr + out.stdout)
 
 
 def test_port_in_time_wait_after_quit_counts_as_free():

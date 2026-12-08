@@ -12,7 +12,8 @@
  * @module core/launch
  */
 
-import { getSettings } from "../settings.js";
+import { getSettings, discoveryCandidates } from "../settings.js";
+import { ping } from "../api.js";
 
 
 // Firefox and Safari: their promise-based `browser.*` API; Chrome and Edge: `chrome.*` (also promises in MV3).
@@ -65,6 +66,30 @@ export function isLocalDefault(serverUrl) {
   }
 }
 
+/** Last port scan (ms), so background badge checks scan at most once a minute while ReviewHunter is off. */
+let lastScanAt = 0;
+const SCAN_INTERVAL = 60000;
+
+/**
+ * Look for ReviewHunter on its other ports (it moves to 8767-8774 when another program holds 8765).
+ * All candidates are asked at once; the first in preference order that answers as ReviewHunter wins.
+ * Only for an address on this computer; a remote or custom https address is never second-guessed.
+ *
+ * @param {string} configured  Configured address.
+ * @param {{force?: boolean, skip?: string}} [opts]  force: ignore the once-a-minute limit; skip: already tried.
+ * @returns {Promise<?{url: string, info: object}>} Where it answered, or null.
+ */
+export async function findServer(configured, opts = {}) {
+  const urls = discoveryCandidates(configured).filter((u) => u !== opts.skip);
+  if (!urls.length) return null;
+  if (!opts.force && Date.now() - lastScanAt < SCAN_INTERVAL) return null;
+  lastScanAt = Date.now();
+  const answers = await Promise.all(urls.map((base) => ping({ base, timeout: 1500 })
+    .then((info) => (info && info.app === "ReviewHunter" ? { url: base, info } : null))
+    .catch(() => null)));
+  return answers.find(Boolean) || null;
+}
+
 /**
  * Ask the operating system to start ReviewHunter through its reviewhunter:// link. The browser asks the
  * user once ("Open ReviewHunter?", with an "always allow" choice); the helper tab closes by itself.
@@ -80,7 +105,10 @@ async function startThroughLink() {
  * Ask the helper to start ReviewHunter (it returns once the server answers, or with an error). Safari, and
  * any browser without the helper, use the reviewhunter:// link instead: the caller then polls the server.
  *
- * @returns {Promise<{ok: boolean, state?: string, error?: string, missing?: boolean, viaLink?: boolean}>}
+ * The helper's answer carries `url`: where ReviewHunter really runs (a fallback port when another
+ * program holds 8765). The caller adopts it before checking the server.
+ *
+ * @returns {Promise<{ok: boolean, state?: string, url?: string, note?: string, error?: string, missing?: boolean, viaLink?: boolean}>}
  */
 export async function startServer() {
   const { serverUrl } = await getSettings();
@@ -123,6 +151,7 @@ export async function openAppInWindow(opts = {}) {
     windowId = win ? win.id : undefined;
   }
   // Compare URLs ourselves: Firefox's match patterns do not match the port (":8765") like Chrome's do.
+  // serverUrl is where ReviewHunter really is (settings.getSettings follows a fallback port).
   const tabs = (await chrome.tabs.query({}).catch(() => []))
     .filter((t) => (t.url || "").startsWith(`${serverUrl}/`) && !/reader\.html/.test(t.url || ""));
   let tab = tabs.find((t) => t.windowId === windowId);

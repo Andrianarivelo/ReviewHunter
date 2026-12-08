@@ -490,6 +490,32 @@ def create_collection(name: str, parent_id: Optional[int] = None, color: Optiona
     return {"id": cur.lastrowid, "name": name, "parent_id": parent_id, "color": color, "count": 0}
 
 
+MAX_COLLECTION_NAME = 200
+
+
+def find_or_create_collection(name: str, parent_id: Optional[int] = None) -> tuple[dict, bool]:
+    """A collection called ``name`` under ``parent_id``: the existing one (case ignored) or a new one.
+
+    Used when a collection is created while adding papers (browser connector, Add by identifier): a
+    double click, or typing the name of a collection that already exists, must not split a library
+    folder in two. Returns (collection, existed). Raises ValueError (empty / too long name) and
+    LookupError (parent no longer exists).
+    """
+    clean = " ".join((name or "").split())          # collapse runs of spaces, trim
+    if not clean:
+        raise ValueError("A collection needs a name")
+    if len(clean) > MAX_COLLECTION_NAME:
+        raise ValueError(f"Collection names are limited to {MAX_COLLECTION_NAME} characters")
+    conn = get_conn()
+    if parent_id is not None and not conn.execute("SELECT 1 FROM collections WHERE id=?", (parent_id,)).fetchone():
+        raise LookupError("The parent collection no longer exists")
+    row = conn.execute("SELECT id, name, parent_id, color FROM collections WHERE parent_id IS ? AND name = ? "
+                       "COLLATE NOCASE ORDER BY id LIMIT 1", (parent_id, clean)).fetchone()
+    if row is not None:
+        return {"id": row["id"], "name": row["name"], "parent_id": row["parent_id"], "color": row["color"]}, True
+    return create_collection(clean, parent_id), False
+
+
 def rename_collection(cid: int, name: str) -> None:
     get_conn().execute("UPDATE collections SET name=? WHERE id=?", (name.strip(), cid))
 

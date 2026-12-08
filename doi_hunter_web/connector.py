@@ -1,7 +1,8 @@
 """Browser connector API (used by the ReviewHunter Chrome extension).
 
 All routes live under ``/connector``. The extension talks to
-``http://127.0.0.1:8765`` from its service worker (host_permissions), so these
+``http://127.0.0.1:8765`` (or the fallback port ReviewHunter took, see ports.py) from its service
+worker (host_permissions), so these
 routes need no CORS; ``security.LocalOriginGuard`` only admits the app itself and
 browser-extension origins for state-changing calls.
 
@@ -9,6 +10,9 @@ Contract (JSON unless stated)
 -----------------------------
 GET  /connector/ping                     -> {app, version, library: {items}, default_collection_id}
 GET  /connector/collections              -> [{id, name, parent_id, depth, path}]
+POST /connector/collections {name, parent_id?}
+                         -> {collection: {id, name, parent_id, depth, path, count}, existing: bool,
+                             collections: [tree]}   (a sibling with the same name is reused, not duplicated)
 GET  /connector/tags                     -> [{name, color, count}]
 POST /connector/lookup   {doi?, url?, title?}   -> {found: bool, items: [{id, title, has_pdf, attachments}]}
 GET  /connector/item/{id}                -> {id, title, doi, in_trash, has_pdf, attachments: [{title, kind, mime,
@@ -75,6 +79,12 @@ class IdentifiersIn(BaseModel):
     tags: list[str] = []
 
 
+class CollectionIn(BaseModel):
+    name: str
+    parent_id: Optional[int] = None
+
+
+
 def _collection_tree() -> list[dict]:
     cols = catalog.list_collections()
     by_parent: dict[Optional[int], list[dict]] = {}
@@ -102,6 +112,30 @@ def ping() -> dict:
 @router.get("/collections")
 def collections() -> list[dict]:
     return _collection_tree()
+
+
+@router.post("/collections")
+def create_collection(body: CollectionIn, request: Request) -> dict:
+    """New collection from the connector popup ("Save to" > New collection), top level or inside another.
+
+    A collection with the same name (case ignored) under the same parent is reused instead of creating a
+    twin: a double click, or typing the name of a collection that already exists, must not split a
+    library folder in two.
+    """
+    from . import library
+
+    try:
+        made, existing = library.find_or_create_collection(body.name, body.parent_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    cid = made["id"]
+    tree = _collection_tree()
+    created = next(c for c in tree if c["id"] == cid)
+    if not existing:
+        _publish(request, "library_changed", {"reason": "collection_created", "id": cid})   # the open app refreshes
+    return {"collection": created, "existing": existing, "collections": tree}
 
 
 @router.get("/tags")

@@ -20,8 +20,8 @@ import { detectInTab } from "./core/detect.js";
 import { runSave, runAttachPending } from "./core/save.js";
 import { acquirePdf } from "./core/pdf.js";
 import { runHandoff } from "./core/handoff.js";
-import { startServer, openAppInWindow } from "./core/launch.js";
-import { getSettings, setSettings, getPending, matchPending, removePending } from "./settings.js";
+import { startServer, openAppInWindow, findServer } from "./core/launch.js";
+import { getSettings, setSettings, setActiveServerUrl, getPending, matchPending, removePending } from "./settings.js";
 import { identifiersInText, isLikelyPdfUrl, isLocalPdfUrl, fileNameFromUrl, doiFromUrl, shadowLibraryKind } from "./shared/identifiers.js";
 
 
@@ -41,22 +41,42 @@ const ICONS = {
 // ------------------------------------------------------------------------------------------
 
 /**
+ * Ping one address.
+ *
+ * @param {string} serverUrl  Address.
+ * @returns {Promise<{online: boolean, info?: object, error?: string, at: number, serverUrl: string}>}
+ */
+async function pingAt(serverUrl) {
+  try {
+    const info = await api.ping({ timeout: 2500, base: serverUrl });
+    const online = !!(info && info.app === "ReviewHunter");
+    return { online, info, at: Date.now(), serverUrl, ...(online ? {} : { error: "Another application answered on this address." }) };
+  } catch (e) {
+    return { online: false, error: e.message, at: Date.now(), serverUrl };
+  }
+}
+
+/**
  * Get the ReviewHunter connection status, pinging at most every 20 s unless forced.
+ *
+ * When ReviewHunter does not answer where it was expected, it may have moved to another port (another
+ * program took 8765): its other ports are scanned (forced checks always, background checks at most once
+ * a minute) and the address where it answers is remembered.
  *
  * @param {{force?: boolean}} [opts]
  * @returns {Promise<{online: boolean, info?: object, error?: string, at: number, serverUrl: string}>}
  */
 async function getStatus(opts = {}) {
-  const { serverUrl } = await getSettings();
+  const { serverUrl, configuredServerUrl } = await getSettings();
   const { status } = await chrome.storage.session.get("status");
   if (!opts.force && status && status.serverUrl === serverUrl && Date.now() - status.at < STATUS_TTL) return status;
-  let next;
-  try {
-    const info = await api.ping({ timeout: 2500 });
-    next = { online: info && info.app === "ReviewHunter", info, at: Date.now(), serverUrl };
-    if (!next.online) next.error = "Another application answered on this address.";
-  } catch (e) {
-    next = { online: false, error: e.message, at: Date.now(), serverUrl };
+  let next = await pingAt(serverUrl);
+  if (!next.online) {
+    const found = await findServer(configuredServerUrl, { force: !!opts.force, skip: serverUrl });
+    if (found) {
+      await setActiveServerUrl(found.url);
+      next = { online: true, info: found.info, at: Date.now(), serverUrl: (await getSettings()).serverUrl };
+    }
   }
   await chrome.storage.session.set({ status: next });
   await applyIcon(next.online);
@@ -499,6 +519,8 @@ async function ensureRunning() {
   if (status.online) return status;
   const res = await startServer();
   if (!res.ok) return { ...status, missing: !!res.missing, error: res.error };
+  // The helper knows where ReviewHunter went (a fallback port when another program holds 8765).
+  if (res.url) await setActiveServerUrl(res.url);
   // The helper answers once the server is up; through the reviewhunter:// link the user first confirms the
   // browser's "Open ReviewHunter?" question, so wait longer. The ping confirms it from the extension's side.
   const tries = res.viaLink ? 120 : 20;
@@ -506,7 +528,7 @@ async function ensureRunning() {
     status = await getStatus({ force: true });
     if (!status.online) await new Promise((r) => setTimeout(r, 500));
   }
-  return { ...status, started: status.online };
+  return { ...status, started: status.online, note: res.note || "" };
 }
 
 /**

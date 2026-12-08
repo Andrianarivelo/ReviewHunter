@@ -476,7 +476,9 @@ class Installer:
         home = Path(tempfile.mkdtemp(prefix="reviewhunter-selftest-"))
         env = {**os.environ, "REVIEWHUNTER_PORT": str(port), "REVIEWHUNTER_HOME": str(home), "PYTHONUNBUFFERED": "1"}
         self.log(f"Starting the app on port {port} with a temporary library {home}")
-        proc = subprocess.Popen([str(py), "-m", "doi_hunter_web", "--no-browser", "--no-https"], cwd=str(self.o.target),
+        # --port: exactly this port (since 2.13 the app would otherwise move to a fallback port if it were taken).
+        proc = subprocess.Popen([str(py), "-m", "doi_hunter_web", "--no-browser", "--no-https", "--port", str(port)],
+                                cwd=str(self.o.target),
                                 env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:

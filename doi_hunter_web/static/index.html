@@ -969,14 +969,20 @@
               placeholder="10.1126/science.275.5306.1593&#10;978-0-262-04199-7&#10;PMID: 9054347&#10;arXiv:1706.03762"
               class="mt-3 w-full p-3 text-sm font-mono bg-ink-50 dark:bg-ink-950 border border-ink-200 dark:border-ink-800 rounded-lg outline-none focus:border-accent-500"></textarea>
     <div class="mt-3 grid grid-cols-2 gap-2">
-      <select x-model="identify.collectionId" class="dlg-input"><option value="">No collection</option><template x-for="c in collections" :key="c.id"><option :value="c.id" x-text="collectionPath(c.id)"></option></template></select>
+      <select x-model="identify.collectionId" aria-label="Add to collection" class="dlg-input"><option value="">No collection</option><option value="__new__">Create a new collection...</option><template x-for="c in collections" :key="c.id"><option :value="c.id" x-text="collectionPath(c.id)"></option></template></select>
       <input x-model="identify.tags" placeholder="Tags (comma separated)" class="dlg-input">
+      <template x-if="identify.collectionId==='__new__'">
+        <input id="identify-new-name" x-model="identify.newName" maxlength="200" placeholder="Name of the new collection" aria-label="Name of the new collection" class="dlg-input" x-init="$nextTick(() => $el.focus())" @keydown.enter.prevent="submitIdentify()">
+      </template>
+      <template x-if="identify.collectionId==='__new__'">
+        <select x-model="identify.newParentId" aria-label="Create the collection in" class="dlg-input"><option value="">at the top level</option><template x-for="c in collections" :key="c.id"><option :value="c.id" x-text="'inside ' + collectionPath(c.id)"></option></template></select>
+      </template>
     </div>
     <div class="mt-4 flex items-center gap-3">
       <label class="text-xs flex items-center gap-1.5"><input type="checkbox" x-model="identify.autoDownload" class="rounded">Find available PDFs</label>
       <div class="ml-auto flex gap-2">
         <button @click="closeDialog()" class="action-secondary h-9 px-3 text-sm">Cancel</button>
-        <button @click="submitIdentify()" :disabled="!identify.text.trim() || identify.busy" class="action-primary h-9 px-4 text-sm" x-text="`Add ${identifyCount() || ''}`"></button>
+        <button @click="submitIdentify()" :disabled="!identify.text.trim() || identify.busy || (identify.collectionId==='__new__' && !identify.newName.trim())" class="action-primary h-9 px-4 text-sm" x-text="`Add ${identifyCount() || ''}`"></button>
       </div>
     </div>
   </div>

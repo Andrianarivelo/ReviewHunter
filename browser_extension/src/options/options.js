@@ -6,7 +6,8 @@
  */
 
 import * as api from "../api.js";
-import { getSettings, setSettings, normalizeServerUrl } from "../settings.js";
+import { getSettings, setSettings, setActiveServerUrl, normalizeServerUrl } from "../settings.js";
+import { findServer } from "../core/launch.js";
 
 
 // Firefox and Safari: their promise-based `browser.*` API; Chrome and Edge: `chrome.*` (also promises in MV3).
@@ -86,7 +87,17 @@ async function testConnection() {
     await chrome.storage.session.remove("status");
     await loadCollections((await getSettings()).defaultCollectionId);
   } catch (e) {
-    showResult(false, `Not connected: ${e.message}. Is ReviewHunter running (desktop shortcut) and is the address right?`);
+    // Another program on this port? ReviewHunter then runs on one of its fallback ports.
+    const found = await findServer(base, { force: true, skip: base }).catch(() => null);
+    if (found) {
+      await setSettings({ serverUrl: base });
+      await setActiveServerUrl(found.url);
+      await chrome.storage.session.remove("status");
+      showResult(true, `${base} answers as another program (${e.message}), so ReviewHunter ${found.info.version} runs at ${found.url} (${found.info.library.items} items). The connector uses it automatically.`);
+      await loadCollections((await getSettings()).defaultCollectionId);
+    } else {
+      showResult(false, `Not connected: ${e.message}. Is ReviewHunter running (desktop shortcut) and is the address right?`);
+    }
   } finally {
     btn.disabled = false;
     btn.textContent = "Test connection";
@@ -100,7 +111,10 @@ async function testConnection() {
  */
 async function init() {
   const s = await getSettings();
-  $("server-url").value = s.serverUrl;
+  $("server-url").value = s.configuredServerUrl;
+  if (s.serverUrl !== s.configuredServerUrl) {
+    showResult(true, `ReviewHunter was last found at ${s.serverUrl}: another program uses ${s.configuredServerUrl}. The connector follows it automatically.`);
+  }
   $("opt-pdf").checked = s.attachPdf;
   $("opt-enrich").checked = s.improveMetadata;
   $("opt-snapshot").checked = s.saveSnapshot;
@@ -115,7 +129,7 @@ async function init() {
   });
   $("server-url").addEventListener("change", async () => {
     await setSettings({ serverUrl: $("server-url").value });
-    $("server-url").value = (await getSettings()).serverUrl;
+    $("server-url").value = (await getSettings()).configuredServerUrl;
     await chrome.storage.session.remove("status");
     flagSaved();
   });

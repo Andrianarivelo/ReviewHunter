@@ -8,6 +8,25 @@
 
 // Firefox and Safari: their promise-based `browser.*` API; Chrome and Edge: `chrome.*` (also promises in MV3).
 const chrome = globalThis.browser ?? globalThis.chrome;
+
+/**
+ * ReviewHunter's default port, and where it goes when another program already uses it: the preferred
+ * port P, then P+2 ... P+9 (8765, then 8767-8774; 8766 is the Word add-in). Same list as
+ * doi_hunter_web/ports.py (FALLBACK_OFFSETS), kept in step by tests/test_ports.py.
+ */
+export const DEFAULT_PORT = 8765;
+export const FALLBACK_OFFSETS = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9]);
+
+/**
+ * Ports ReviewHunter may use when it prefers `preferred`, in the order it tries them.
+ *
+ * @param {number} [preferred]  Preferred port.
+ * @returns {number[]} Candidate ports.
+ */
+export function candidatePorts(preferred = DEFAULT_PORT) {
+  return [preferred, ...FALLBACK_OFFSETS.map((d) => preferred + d)].filter((p) => p > 0 && p < 65536);
+}
+
 /** Default values for every user setting. */
 export const DEFAULTS = Object.freeze({
   serverUrl: "http://127.0.0.1:8765",
@@ -25,27 +44,89 @@ export const DEFAULTS = Object.freeze({
   acceptHandoffs: true,
 });
 
+/** Storage key of the address where ReviewHunter was last found, when it differs from the configured one. */
+const ACTIVE_KEY = "activeServerUrl";
+
 /**
  * Read all settings merged over defaults.
  *
- * @returns {Promise<typeof DEFAULTS>} Settings object.
+ * `serverUrl` is the address to use now: the configured one, or the fallback port where ReviewHunter
+ * was found when another program holds the configured port. `configuredServerUrl` is what the user set
+ * (Options page). Every module reads the address through here, so all of them follow a move.
+ *
+ * @returns {Promise<typeof DEFAULTS & {configuredServerUrl: string}>} Settings object.
  */
 export async function getSettings() {
-  const stored = await chrome.storage.local.get(Object.keys(DEFAULTS));
+  const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), ACTIVE_KEY]);
   const merged = { ...DEFAULTS, ...stored };
-  merged.serverUrl = normalizeServerUrl(merged.serverUrl);
+  delete merged[ACTIVE_KEY];
+  merged.configuredServerUrl = normalizeServerUrl(merged.serverUrl);
+  merged.serverUrl = effectiveServerUrl(merged.configuredServerUrl, stored[ACTIVE_KEY]);
   return merged;
 }
 
 /**
- * Persist a subset of settings.
+ * Persist a subset of settings. A new configured address forgets where ReviewHunter was found before.
  *
  * @param {Partial<typeof DEFAULTS>} patch  Keys to write.
  * @returns {Promise<void>}
  */
 export async function setSettings(patch) {
-  if (patch.serverUrl !== undefined) patch = { ...patch, serverUrl: normalizeServerUrl(patch.serverUrl) };
+  if (patch.serverUrl !== undefined) {
+    patch = { ...patch, serverUrl: normalizeServerUrl(patch.serverUrl) };
+    await chrome.storage.local.remove(ACTIVE_KEY);
+  }
   await chrome.storage.local.set(patch);
+}
+
+/**
+ * Addresses where ReviewHunter may be, in preference order, when the configured address is on this
+ * computer (127.0.0.1 / localhost over http). Empty for a remote or https address: never second-guessed.
+ *
+ * @param {string} configured  Configured address.
+ * @returns {string[]} Candidate addresses (the configured one first).
+ */
+export function discoveryCandidates(configured) {
+  let u;
+  try {
+    u = new URL(normalizeServerUrl(configured));
+  } catch (_) {
+    return [];
+  }
+  if (u.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(u.hostname) || u.pathname !== "/") return [];
+  return candidatePorts(Number(u.port || 80)).map((p) => `http://${u.hostname}:${p}`);
+}
+
+/**
+ * The address to use: the remembered one if it is a candidate of the configured address, else the configured.
+ *
+ * @param {string} configured  Configured address (normalised).
+ * @param {string} [active]    Where ReviewHunter was last found.
+ * @returns {string} Address.
+ */
+export function effectiveServerUrl(configured, active) {
+  if (!active) return configured;
+  const a = normalizeServerUrl(active);
+  return discoveryCandidates(configured).includes(a) ? a : configured;
+}
+
+/**
+ * Remember where ReviewHunter really is (only one of the configured address's candidates is accepted).
+ *
+ * @param {string} [url]  Address found, or empty to go back to the configured one.
+ * @returns {Promise<boolean>} true when the stored address changed.
+ */
+export async function setActiveServerUrl(url) {
+  const stored = await chrome.storage.local.get(["serverUrl", ACTIVE_KEY]);
+  const configured = normalizeServerUrl(stored.serverUrl || DEFAULTS.serverUrl);
+  const next = url ? normalizeServerUrl(url) : "";
+  const before = stored[ACTIVE_KEY] || "";
+  if (!next || next === configured || !discoveryCandidates(configured).includes(next)) {
+    if (before) await chrome.storage.local.remove(ACTIVE_KEY);
+    return !!before;
+  }
+  if (next !== before) await chrome.storage.local.set({ [ACTIVE_KEY]: next });
+  return next !== before;
 }
 
 /**

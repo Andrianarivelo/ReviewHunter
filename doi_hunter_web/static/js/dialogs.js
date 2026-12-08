@@ -9,7 +9,7 @@ window.dialogsPart = function dialogsPart() {
     dialog: '',                       // name of the open dialog ('' = none)
     tagColors: TAG_COLORS,
 
-    identify: { text: '', collectionId: '', tags: '', autoDownload: true, busy: false },
+    identify: { text: '', collectionId: '', newName: '', newParentId: '', tags: '', autoDownload: true, busy: false },
     newItemMenu: false,
     zotero: { dataDir: '', summary: null, copyFiles: true, includeTrash: false, running: false, progress: null, report: null, error: '' },
     exportState: { format: 'bibtex', scope: {}, label: '' },
@@ -83,6 +83,7 @@ window.dialogsPart = function dialogsPart() {
 
     openIdentify() {
       this.identify = { text: '', collectionId: this.virtual === 'collection' ? String(this.selectedCollectionId) : '',
+        newName: '', newParentId: '',
         tags: '', autoDownload: true, busy: false };
       this.openDialog('identify');
       this.$nextTick(() => document.getElementById('identify-input')?.focus());
@@ -92,11 +93,28 @@ window.dialogsPart = function dialogsPart() {
     },
     async submitIdentify() {
       if (!this.identify.text.trim()) return;
+      if (this.identify.collectionId === '__new__' && !this.identify.newName.trim()) {
+        document.getElementById('identify-new-name')?.focus();
+        return;
+      }
       this.identify.busy = true;
       try {
+        let collectionId = this.identify.collectionId ? Number(this.identify.collectionId) : null;
+        if (this.identify.collectionId === '__new__') {
+          // Created first (a same-named sibling is reused, never duplicated), then the papers go into it.
+          const c = await api.post('/api/collections', {
+            name: this.identify.newName.trim(),
+            parent_id: this.identify.newParentId ? Number(this.identify.newParentId) : null,
+            reuse_existing: true,
+          });
+          collectionId = c.id;
+          await this.loadCollections();
+          this.identify.collectionId = String(c.id);
+          this.toast(c.existing ? `Adding to the existing collection "${c.name}"` : `New collection "${c.name}"`, 'ok', 2500);
+        }
         const r = await api.post('/api/items/identify', {
           text: this.identify.text,
-          collection_id: this.identify.collectionId ? Number(this.identify.collectionId) : null,
+          collection_id: collectionId,
           tags: this.identify.tags.split(/[;,]/).map(s => s.trim()).filter(Boolean),
           auto_download: this.identify.autoDownload,
         });

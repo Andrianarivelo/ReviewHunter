@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ReviewHunter Connector",
   "short_name": "ReviewHunter",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Save references and their PDFs from any web page into ReviewHunter, and start and open ReviewHunter from the browser.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -72,7 +72,23 @@
     {
       "matches": [
         "http://127.0.0.1:8765/*",
+        "http://127.0.0.1:8767/*",
+        "http://127.0.0.1:8768/*",
+        "http://127.0.0.1:8769/*",
+        "http://127.0.0.1:8770/*",
+        "http://127.0.0.1:8771/*",
+        "http://127.0.0.1:8772/*",
+        "http://127.0.0.1:8773/*",
+        "http://127.0.0.1:8774/*",
         "http://localhost:8765/*",
+        "http://localhost:8767/*",
+        "http://localhost:8768/*",
+        "http://localhost:8769/*",
+        "http://localhost:8770/*",
+        "http://localhost:8771/*",
+        "http://localhost:8772/*",
+        "http://localhost:8773/*",
+        "http://localhost:8774/*",
         "https://127.0.0.1:8766/*",
         "https://localhost:8766/*"
       ],

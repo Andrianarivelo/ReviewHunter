@@ -147,3 +147,57 @@ def test_saved_search_and_duplicates_api(client):
     assert len(client.get("/api/items", params={"saved_search_id": s["id"]}).json()) == 1
     conds = json.dumps([{"field": "year", "op": "isGreaterThan", "value": "2000"}])
     assert len(client.get("/api/items", params={"conditions": conds}).json()) == 1
+
+
+def test_connector_creates_collections_without_duplicates(client):
+    """New collection from the connector popup: top level or nested; a same-named sibling is reused."""
+    from doi_hunter_web import server
+
+    events = []
+    bus = server.app.state.bus
+    original = bus.publish
+    bus.publish = lambda event, data: events.append(event) or original(event, data)
+    try:
+        r = client.post("/connector/collections", json={"name": "  Thesis   chapter 2 "}, headers=EXT)
+        assert r.status_code == 200
+        top = r.json()
+        assert top["existing"] is False and top["collection"]["name"] == "Thesis chapter 2"
+        assert top["collection"]["path"] == "Thesis chapter 2" and top["collection"]["depth"] == 0
+        assert "library_changed" in events                              # the open app refreshes its sidebar
+
+        child = client.post("/connector/collections", json={"name": "Figures", "parent_id": top["collection"]["id"]},
+                            headers=EXT).json()
+        assert child["collection"]["path"] == "Thesis chapter 2 / Figures" and child["collection"]["depth"] == 1
+
+        again = client.post("/connector/collections", json={"name": "thesis CHAPTER 2"}, headers=EXT).json()
+        assert again["existing"] is True and again["collection"]["id"] == top["collection"]["id"]
+        assert len([c for c in again["collections"] if c["name"].lower() == "thesis chapter 2"]) == 1
+        # Same name under another parent is a different collection.
+        nested = client.post("/connector/collections", json={"name": "Thesis chapter 2",
+                                                              "parent_id": top["collection"]["id"]}, headers=EXT).json()
+        assert nested["existing"] is False and nested["collection"]["id"] != top["collection"]["id"]
+
+        assert client.post("/connector/collections", json={"name": "   "}, headers=EXT).status_code == 400
+        assert client.post("/connector/collections", json={"name": "x" * 201}, headers=EXT).status_code == 400
+        assert client.post("/connector/collections", json={"name": "Lost", "parent_id": 999999},
+                           headers=EXT).status_code == 404
+        # Web pages may not create collections (Origin guard).
+        assert client.post("/connector/collections", json={"name": "evil"},
+                           headers={"Origin": "https://evil.example"}).status_code == 403
+
+        # Saving into the new collection works like any other.
+        saved = client.post("/connector/save", headers=EXT, json={
+            "items": [{"title": "Saved into a new folder"}], "collection_id": child["collection"]["id"]}).json()
+        status = client.get(f"/connector/item/{saved['saved'][0]['id']}").json()
+        assert status["collections"] == ["Thesis chapter 2 / Figures"]
+    finally:
+        bus.publish = original
+
+
+def test_app_collection_reuse_flag(client):
+    """Add by identifier > Create a new collection: /api/collections with reuse_existing."""
+    first = client.post("/api/collections", json={"name": "Reviews", "reuse_existing": True}, headers=APP).json()
+    second = client.post("/api/collections", json={"name": "reviews", "reuse_existing": True}, headers=APP).json()
+    assert first["existing"] is False and second["existing"] is True and second["id"] == first["id"]
+    plain = client.post("/api/collections", json={"name": "Reviews"}, headers=APP).json()
+    assert plain["id"] != first["id"]                                  # without the flag: unchanged behaviour

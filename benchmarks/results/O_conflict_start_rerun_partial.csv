@@ -1,0 +1,12 @@
+trial,version,neighbour,exit_code,started,seconds,source
+0,previous,silent,1,0,18.0,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+0,current,silent,0,1,7.0,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+1,current,http,0,1,2.8,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+1,previous,http,1,0,13.0,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+2,previous,silent,1,0,18.2,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+2,current,silent,0,1,6.5,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+3,current,http,0,1,2.8,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+3,previous,http,1,0,12.9,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+4,previous,silent,1,0,18.1,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+4,current,silent,0,1,7.0,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)
+5,current,http,0,1,2.8,rerun after the probe and restart-wait fixes; stopped by the host at trial A5 (low memory)

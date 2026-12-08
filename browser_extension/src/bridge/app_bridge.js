@@ -1,5 +1,6 @@
 /**
- * Content script injected into the ReviewHunter web app (http://127.0.0.1:8765, http://localhost:8765).
+ * Content script injected into the ReviewHunter web app (http://127.0.0.1:8765, http://localhost:8765, and the
+ * fallback ports 8767-8774 ReviewHunter takes when another program holds 8765).
  *
  * It is the bridge between the app page and the extension's service worker:
  *   page  -> extension   {source: "reviewhunter-app", type: "handoff", handoff}   a PDF the server

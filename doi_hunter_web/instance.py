@@ -1,7 +1,7 @@
 """Identity of the running server, and a clean way to stop it.
 
 The launcher (``launcher.py``) and every shortcut rely on this: before opening the browser they ask the
-server on the fixed port *who it is* (``GET /api/system/instance``). An instance started from another
+server *who it is* (``GET /api/system/instance``; where to look is decided by ``ports.locate``). An instance started from another
 install folder, or still running an older version, is asked to stop (``POST /api/system/shutdown``) and
 replaced, so a click on the shortcut always shows the code of the installation the shortcut belongs to.
 """
@@ -46,11 +46,18 @@ SERVERS: list[Any] = []                             # uvicorn.Server objects reg
 
 
 def info() -> dict:
-    """What a launcher needs to decide whether this instance is the right one."""
+    """What a launcher needs to decide whether this instance is the right one.
+
+    ``port`` is the port actually served (a fallback one when another program held the preferred port);
+    ``library`` lets a launcher tell this library's server from another library's (see ports.py).
+    """
+    from . import config
+
     return {"app": "ReviewHunter", "version": __version__, "code": CODE_STAMP, "root": str(ROOT), "pid": os.getpid(),
             "started_at": STARTED_AT, "python": sys.executable,
             "launched_by": os.environ.get("REVIEWHUNTER_LAUNCHED_BY", "terminal"),
-            "can_shutdown": bool(SERVERS)}
+            "can_shutdown": bool(SERVERS), "port": config.PORT, "preferred_port": config.PREFERRED_PORT,
+            "library": str(config.library_root())}
 
 
 def register(servers: list[Any]) -> None:

@@ -3,13 +3,14 @@
     python -m doi_hunter_web.launcher [--restart] [--no-browser] [--foreground]
 
 1. Repairs the shortcuts so they keep pointing at this install (``shortcuts.ensure``).
-2. Asks the server on the fixed port who it is (``/api/system/instance``):
+2. Finds this library's server (``ports.locate``: the port it recorded, then the preferred port 8765)
+   and asks it who it is (``/api/system/instance``):
      * this install, this version  -> just open the browser (single instance)
      * another folder / older code -> stop it cleanly and start this one (``--restart`` forces it)
-     * another program on the port -> explain, never kill it
+     * another program on 8765     -> never touched: the server takes the next free port (8767-8774)
 3. Starts the server in the background (no console window), its output in
-   ``<library>/logs/server.log``, waits until it answers, opens the browser and exits.
-   Quit or restart it from Settings > Advanced; a failed start is reported in a dialog.
+   ``<library>/logs/server.log``, waits until it answers (on whatever port it took), opens the
+   browser and exits. Quit or restart it from Settings > Advanced; a failed start is reported in a dialog.
 
 ``--foreground`` runs the server in this terminal instead (developers, troubleshooting).
 """
@@ -45,10 +46,12 @@ _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 # ======================================================================================
 
 _last_probe_error = ""        # why the port did not answer like ReviewHunter (shown in the error dialog)
+_last_probe_silent = False    # the last request was accepted but got no answer in time (a hung program)
 
 
 def _get_json(url: str, timeout: float = 2.0) -> Optional[dict]:
-    global _last_probe_error
+    global _last_probe_error, _last_probe_silent
+    _last_probe_silent = False
     try:
         with _NO_PROXY.open(url, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -56,19 +59,28 @@ def _get_json(url: str, timeout: float = 2.0) -> Optional[dict]:
         return {"_http_error": e.code}
     except (OSError, ValueError) as e:
         _last_probe_error = f"{url.split('/', 3)[-1]}: {e.__class__.__name__}: {e}"
+        # A bare TimeoutError means connected, request sent, no answer. urllib wraps a failed CONNECT in
+        # URLError instead (a port that is not listening), which is not a TimeoutError.
+        _last_probe_silent = isinstance(e, TimeoutError)
         return None
 
 
-def probe(host: str, port: int) -> Optional[dict]:
+def probe(host: str, port: int, timeout: float = 2.0) -> Optional[dict]:
     """Identity of whatever answers on the port; None when nothing listens.
 
     Versions before 2.9 have no /api/system/instance: they are recognised by /connector/ping.
+    On Windows a request to a port that is not listening (yet) only fails at its timeout, so callers that
+    poll a server they just started pass a short one.
     """
     base = f"http://{host}:{port}"
-    data = _get_json(f"{base}/api/system/instance")
+    data = _get_json(f"{base}/api/system/instance", timeout=timeout)
     if data and data.get("app") == "ReviewHunter":
         return data
-    ping = _get_json(f"{base}/connector/ping")
+    if data is None and _last_probe_silent:
+        # Accepted the connection and said nothing: a hung program (or a ReviewHunter too busy to answer,
+        # which would not answer the ping either). Asking /connector/ping would only wait as long again.
+        return {"app": "other", "silent": True}
+    ping = _get_json(f"{base}/connector/ping", timeout=timeout)
     if ping and ping.get("app") == "ReviewHunter":
         return {"app": "ReviewHunter", "version": ping.get("version"), "root": None, "pid": None, "legacy": True}
     if data is None and ping is None:
@@ -106,6 +118,10 @@ def classify(found: Optional[dict], root: Path = ROOT, version: str = __version_
     if not found:
         return "none"
     if found.get("app") != "ReviewHunter":
+        return "foreign"
+    from .ports import same_library
+
+    if same_library(found) is False:    # another library's server (REVIEWHUNTER_HOME): leave it alone
         return "foreign"
     same_root = bool(found.get("root")) and os.path.normcase(os.path.abspath(found["root"])) == \
         os.path.normcase(os.path.abspath(str(root)))
@@ -241,16 +257,99 @@ def spawn_restart(pid: int) -> None:
         subprocess.Popen(cmd, start_new_session=True, **kwargs)
 
 
-def wait_ready(host: str, port: int, proc: Optional[subprocess.Popen], timeout: float = START_TIMEOUT_S) -> tuple[bool, str]:
+def wait_ready(host: str, proc: Optional[subprocess.Popen], timeout: float = START_TIMEOUT_S) -> tuple[bool, int, str]:
+    """Wait until this library's current server answers, wherever it went (``ports.locate`` reads the
+    port the server recorded). Returns (ok, port, reason when not ok)."""
+    from . import ports
+
     deadline = time.time() + timeout
+    loc = ports.Located(config.PREFERRED_PORT, None, "none")
     while time.time() < deadline:
-        found = probe(host, port)
-        if classify(found) == "same":
-            return True, ""
+        # The server writes its record before it binds, so following the record finds it on any port,
+        # without asking the preferred port again (a program there may accept connections and never answer).
+        record = ports.read_record()
+        if record and not port_free(host, record["port"]):
+            found = probe(host, record["port"], timeout=0.5)
+            if classify(found) == "same" and ports.same_library(found) is not False:
+                return True, record["port"], ""
+            loc = ports.Located(record["port"], found, classify(found))
+        if proc is None:                     # not started by us (a server already starting): full search
+            loc = ports.locate(host)
+            if loc.state == "same":
+                return True, loc.port, ""
         if proc is not None and proc.poll() is not None:
-            return False, f"the server stopped during start-up (exit code {proc.returncode})"
+            # A server that exits at once may have found this library already served (a double click):
+            # that one counts.
+            loc = ports.locate(host)
+            if loc.state == "same":
+                return True, loc.port, ""
+            return False, loc.port, f"the server stopped during start-up (exit code {proc.returncode})"
         time.sleep(0.3)
-    return False, f"no answer after {timeout:.0f} s"
+    return False, loc.port, f"no answer after {timeout:.0f} s"
+
+
+def _wait_pid_gone(host: str, pid: int, timeout: float = STOP_TIMEOUT_S):
+    """Settings > Restart: the old server stops by itself. Returns the last ``ports.locate`` result."""
+    from . import ports
+
+    deadline = time.time() + timeout
+    loc = ports.locate(host)
+    while time.time() < deadline and loc.found and loc.found.get("pid") == pid:
+        time.sleep(0.3)
+        loc = ports.locate(host)
+    return loc
+
+
+def prepare(host: str, restart: bool = False, wait_pid: Optional[int] = None) -> dict:
+    """Decide how to get this library's current server running. Shared by the launcher and the browser
+    connector's helper (native_host) so both follow the same rules.
+
+    Returns one of
+      {"action": "open",  "port": p}                  the right server already runs on port p
+      {"action": "start", "port": p, "replaced": bool, "busy": port or None}
+                                                      the way is clear; the server should get port p
+                                                      ("busy": the preferred port another program holds)
+      {"action": "error", "title": str, "error": str}
+    A foreign program is never stopped. Only ReviewHunter processes are (stop_instance checks).
+    """
+    from . import ports
+
+    loc = ports.locate(host)
+    if wait_pid:
+        loc = _wait_pid_gone(host, wait_pid)
+        if loc.found and loc.found.get("pid") == wait_pid:
+            loc = ports.Located(loc.port, loc.found, "stale")     # did not stop by itself: stop it
+    # This library's lock is held but no server of it answers: one is starting (double click) or finishing
+    # its shutdown (Settings > Restart). Wait until it answers or lets the lock go, at most the settle time.
+    settle = time.time() + float(os.environ.get("REVIEWHUNTER_LAUNCHER_SETTLE", "12"))
+    while loc.state in ("none", "foreign") and ports.lock_held_elsewhere() and time.time() < settle:
+        time.sleep(0.3)
+        loc = ports.locate(host)
+    if loc.state == "same" and not restart:
+        return {"action": "open", "port": loc.port}
+    replaced = False
+    if loc.state in ("same", "stale"):
+        print(f"Replacing the running ReviewHunter {loc.found.get('version')} "
+              f"({loc.found.get('root') or 'unknown folder'}) on port {loc.port}")
+        if not stop_instance(host, loc.port, loc.found):
+            return {"action": "error", "title": "ReviewHunter cannot restart",
+                    "error": f"An older ReviewHunter keeps running on port {loc.port} and could not be stopped. "
+                             "Close it (or restart the computer) and try again."}
+        replaced = True
+    elif ports.lock_held_elsewhere():
+        record = ports.read_record() or {}
+        return {"action": "error", "title": "ReviewHunter is not responding",
+                "error": "This library is already open in a ReviewHunter that does not answer"
+                         f"{' (process ' + str(record['pid']) + ')' if record.get('pid') else ''}. "
+                         "Wait a minute, or end that process (or restart the computer), then try again."}
+    port = ports.choose_port(host)
+    if port is None:
+        return {"action": "error", "title": "ReviewHunter cannot start",
+                "error": f"The ports ReviewHunter can use ({ports.describe_candidates()}) are all used by other "
+                         "programs. Close one of them, or set the environment variable REVIEWHUNTER_PORT to "
+                         "another port." + (f"\n\n(Details: {_last_probe_error})" if _last_probe_error else "")}
+    busy = loc.port if loc.state == "foreign" else None
+    return {"action": "start", "port": port, "replaced": replaced, "busy": busy}
 
 
 def _log_tail(lines: int = 12) -> str:
@@ -339,37 +438,26 @@ def main(argv: Optional[list[str]] = None) -> int:
             _heal_shortcuts()
 
 
-def _run(args: argparse.Namespace) -> int:
-    host, port = config.HOST, config.PORT
+def _page(host: str, port: int, item=None) -> str:
     url = f"http://{host}:{port}"
-    page = f"{url}/#item={args.item}" if getattr(args, "item", None) else url   # reviewhunter://open?item=12
-    found = probe(host, port)
-    state = classify(found)
-    settle = time.time() + float(os.environ.get("REVIEWHUNTER_LAUNCHER_SETTLE", "12"))
-    while state == "foreign" and time.time() < settle:   # a ReviewHunter that is still booting (double-click)
-        time.sleep(0.5)
-        found = probe(host, port)
-        state = classify(found)
-    if args.wait_pid and state != "none":
-        state = "stale"   # the app asked to be restarted: wait for it to go, then start fresh
-    if state == "same" and not args.restart:
-        if not args.no_browser:
-            webbrowser.open(page)
-        print(f"ReviewHunter {__version__} is already running at {url}")
-        return 0
-    if state == "foreign":
-        notify_error("ReviewHunter cannot start",
-                     f"Port {port} is used by another program. Close that program, or set the environment "
-                     f"variable REVIEWHUNTER_PORT to another port."
-                     + (f"\n\n(Details: {_last_probe_error})" if _last_probe_error else ""))
+    return f"{url}/#item={item}" if item else url   # reviewhunter://open?item=12
+
+
+def _run(args: argparse.Namespace) -> int:
+    host = config.HOST
+    item = getattr(args, "item", None)
+    plan = prepare(host, restart=args.restart, wait_pid=args.wait_pid)
+    if plan["action"] == "error":
+        notify_error(plan["title"], plan["error"])
         return 1
-    if state in ("same", "stale"):
-        print(f"Replacing the running ReviewHunter {found.get('version')} ({found.get('root') or 'unknown folder'})")
-        if not stop_instance(host, port, found):
-            notify_error("ReviewHunter cannot restart",
-                         f"An older ReviewHunter keeps running on port {port} and could not be stopped. "
-                         "Close it (or restart the computer) and try again.")
-            return 1
+    if plan["action"] == "open":
+        if not args.no_browser:
+            webbrowser.open(_page(host, plan["port"], item))
+        print(f"ReviewHunter {__version__} is already running at http://{host}:{plan['port']}")
+        return 0
+    if plan.get("busy"):
+        print(f"Port {plan['busy']} is used by another program (left untouched): "
+              f"ReviewHunter uses port {plan['port']} instead.")
 
     if args.foreground:
         from .__main__ import main as serve
@@ -379,14 +467,14 @@ def _run(args: argparse.Namespace) -> int:
         return 0
 
     proc = start_background()
-    ok, why = wait_ready(host, port, proc)
+    ok, port, why = wait_ready(host, proc)
     if not ok:
         notify_error("ReviewHunter did not start",
                      f"ReviewHunter could not start: {why}.\n\nLast lines of {log_path()}:\n{_log_tail()}")
         return 1
     if not args.no_browser:
-        webbrowser.open(page)
-    print(f"ReviewHunter {__version__} is running at {url} (log: {log_path()})")
+        webbrowser.open(_page(host, port, item))
+    print(f"ReviewHunter {__version__} is running at http://{host}:{port} (log: {log_path()})")
     return 0
 
 

@@ -110,7 +110,11 @@ def default_google_drive_root() -> Path | None:
 
 
 HOST = os.environ.get("REVIEWHUNTER_HOST") or os.environ.get("DOIHUNTER_HOST", "127.0.0.1")
-PORT = int(os.environ.get("REVIEWHUNTER_PORT") or os.environ.get("DOIHUNTER_PORT", "8765"))
+# PREFERRED_PORT: the port ReviewHunter asks for (REVIEWHUNTER_PORT, default 8765).
+# PORT: the port this process serves on. Equal to PREFERRED_PORT, except inside a server that had to move
+# to a fallback port because another program already used the preferred one (__main__ sets it, see ports.py).
+PREFERRED_PORT = int(os.environ.get("REVIEWHUNTER_PORT") or os.environ.get("DOIHUNTER_PORT", "8765"))
+PORT = PREFERRED_PORT
 
 
 # --------------------------------------------------------------------------------------

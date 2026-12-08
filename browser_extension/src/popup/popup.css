@@ -138,6 +138,27 @@ main { padding: 12px 14px 4px; }
 .dd-list li.selected .dd-name { font-weight: 650; color: var(--brand-soft-ink); }
 .dd-list li.selected svg { color: var(--brand); }
 .dd-list .dd-empty { color: var(--text-3); cursor: default; justify-content: center; }
+.dd-list li.dd-create .dd-name { color: var(--brand-soft-ink); font-weight: 600; }
+.dd-list li.dd-create svg { color: var(--brand); }
+
+/* New collection (footer of the collection dropdown) */
+.dd-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.dd-new {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-height: 28px; padding: 3px 8px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--brand-soft-ink);
+  font: 600 12.5px var(--font); cursor: pointer; text-align: left;
+}
+.dd-new svg { width: 15px; height: 15px; color: var(--brand); }
+.dd-new:hover, .dd-new:focus-visible { outline: none; background: var(--brand-soft); }
+.dd-new-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 2px 2px 2px; }
+.dd-new-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dd-new-row.end { justify-content: flex-end; }
+.dd-new-row select { flex: 1; min-width: 0; }
+.dd-in { font-size: 11.5px; color: var(--text-3); }
+.dd-error { flex: 1; min-width: 0; font-size: 11.5px; color: var(--err-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.small { height: 26px; padding: 0 10px; font-size: 12px; }
+.field-hint { font-size: 11.5px; color: var(--ok-ink); }
+.field-hint.err { color: var(--err-ink); }
 
 .tags {
   position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 34px; padding: 4px 6px;

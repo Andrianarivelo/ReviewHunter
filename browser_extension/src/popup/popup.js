@@ -7,7 +7,7 @@
  */
 
 import * as api from "../api.js";
-import { getSettings, setSettings } from "../settings.js";
+import { getSettings, setSettings, discoveryCandidates } from "../settings.js";
 import { yearOf } from "../extract/normalize.js";
 import { runPickedPdf } from "../core/save.js";
 import { isLocalPdfUrl } from "../shared/identifiers.js";
@@ -41,6 +41,7 @@ const state = {
   selected: new Set(),
   saving: false,
   savedIds: [],
+  creatingCollection: false,
 };
 
 // ------------------------------------------------------------------------------------------
@@ -193,9 +194,13 @@ async function init(opts = {}) {
     // An old background (connector before 1.3) does not know "startApp": finish the update.
     if (/unknown message/.test(status.error || "")) return reloadExtension();
   }
+  // ReviewHunter may have moved to a fallback port (another program holds 8765): use where it was found.
+  state.settings = await getSettings();
   setConnection(status);
   if (!status.online) {
     $("offline-url").textContent = state.settings.serverUrl;
+    const alt = discoveryCandidates(state.settings.configuredServerUrl).map((u) => Number(new URL(u).port));
+    $("offline-alt").textContent = alt.length > 1 ? ` and ports ${alt[1]}-${alt[alt.length - 1]}` : "";
     $("offline-reason").textContent = status.missing
       ? "The browser cannot start it yet: open ReviewHunter once from its desktop or Start menu shortcut (or reinstall it). From then on this button starts it for you."
       : `It could not be started${status.error ? `: ${status.error}` : "."}`;
@@ -246,8 +251,11 @@ function setConnection(status) {
   const el = $("conn");
   el.classList.toggle("online", !!status.online);
   el.classList.toggle("offline", !status.online);
-  $("conn-text").textContent = status.online ? `${status.info.library.items} items` : "Offline";
-  el.title = status.online ? `ReviewHunter ${status.info.version} at ${state.settings.serverUrl}` : "ReviewHunter is not reachable";
+  const n = status.online ? status.info.library.items : 0;
+  $("conn-text").textContent = status.online ? `${n} item${n === 1 ? "" : "s"}` : "Offline";
+  el.title = status.online
+    ? `ReviewHunter ${status.info.version} at ${status.serverUrl || state.settings.serverUrl}${status.note ? ` (${status.note})` : ""}`
+    : "ReviewHunter is not reachable";
 }
 
 // ------------------------------------------------------------------------------------------
@@ -423,7 +431,9 @@ function renderCollectionButton() {
 function toggleCollectionPanel(open) {
   $("collection-panel").hidden = !open;
   $("collection-btn").setAttribute("aria-expanded", String(open));
+  if (!open) closeNewCollectionForm();
   if (open) {
+    collectionHint("");
     $("collection-search").value = "";
     renderCollectionList();
     $("collection-search").focus();
@@ -436,13 +446,23 @@ function toggleCollectionPanel(open) {
  * @returns {void}
  */
 function renderCollectionList() {
-  const q = $("collection-search").value.trim().toLowerCase();
+  const typed = $("collection-search").value.trim();
+  const q = typed.toLowerCase();
   const list = $("collection-list");
   list.replaceChildren();
   const rows = [{ id: null, name: "My Library", path: "My Library", depth: 0, count: null }, ...state.collections]
     .filter((c) => !q || c.path.toLowerCase().includes(q));
+  // Typed a name no collection has: offer to create it (top level) right here, after the matches
+  // (reachable with the arrow keys; active at once when nothing matches).
+  let createRow = null;
+  if (q && !state.collections.some((c) => c.name.toLowerCase() === q)) {
+    createRow = h("li", { role: "option", className: `dd-create${rows.length ? "" : " active"}`, dataset: { create: typed } },
+      icon("i-plus"), h("span", { className: "dd-name", textContent: `Create "${typed}"`, title: `New collection "${typed}"` }));
+    createRow.addEventListener("click", () => quickCreateCollection(typed));
+    createRow.addEventListener("mousemove", () => setActive(list, createRow));
+  }
   if (!rows.length) {
-    list.append(h("li", { className: "dd-empty", textContent: "No matching collection" }));
+    list.append(createRow || h("li", { className: "dd-empty", textContent: "No matching collection" }));
     return;
   }
   rows.forEach((c, i) => {
@@ -455,6 +475,7 @@ function renderCollectionList() {
     li.addEventListener("mousemove", () => setActive(list, li));
     list.append(li);
   });
+  if (createRow) list.append(createRow);
 }
 
 /**
@@ -497,6 +518,124 @@ function chooseCollection(id) {
   renderCollectionButton();
   toggleCollectionPanel(false);
   $("collection-btn").focus();
+}
+
+// ------------------------------------------------------------------------------------------
+// New collection
+// ------------------------------------------------------------------------------------------
+
+/**
+ * Show a short line under the collection picker ("New collection created", or an error).
+ *
+ * @param {string} text  Message ("" hides it).
+ * @param {boolean} [error]  Error tone.
+ * @returns {void}
+ */
+function collectionHint(text, error = false) {
+  const el = $("collection-hint");
+  el.textContent = text;
+  el.classList.toggle("err", !!error);
+  el.hidden = !text;
+  clearTimeout(collectionHint.timer);
+  if (text && !error) collectionHint.timer = setTimeout(() => (el.hidden = true), 4000);
+}
+
+/**
+ * Create a collection in ReviewHunter, then select it for this save. Nothing else changes: the save
+ * still sends a collection id, exactly as when an existing collection is picked.
+ *
+ * @param {string} name  Name.
+ * @param {?number} parentId  Parent collection (null = top level).
+ * @returns {Promise<boolean>} true on success.
+ */
+async function createCollection(name, parentId) {
+  const clean = String(name || "").replace(/\s+/g, " ").trim();
+  if (!clean) return false;
+  const res = await api.createCollection(clean, parentId);
+  state.collections = res.collections || await api.getCollections().catch(() => state.collections);
+  if (!state.collections.some((c) => c.id === res.collection.id)) state.collections.push(res.collection);
+  chooseCollection(res.collection.id);
+  const path = (state.collections.find((c) => c.id === res.collection.id) || res.collection).path;
+  collectionHint(res.existing ? `"${path}" already existed: it is selected` : `New collection "${path}" created`);
+  return true;
+}
+
+/**
+ * The "Create "<typed name>"" row of the dropdown: a top-level collection, at once.
+ *
+ * @param {string} name  Typed name.
+ * @returns {Promise<void>}
+ */
+async function quickCreateCollection(name) {
+  if (state.creatingCollection) return;
+  state.creatingCollection = true;
+  try {
+    await createCollection(name, null);
+  } catch (e) {
+    toggleCollectionPanel(false);
+    collectionHint(`Could not create the collection: ${e.message}`, true);
+  } finally {
+    state.creatingCollection = false;
+  }
+}
+
+/**
+ * Open the "New collection..." form: a name and where to put it. Top level unless another place is
+ * chosen: nesting it silently inside the collection picked last would surprise more than it helps.
+ *
+ * @returns {void}
+ */
+function openNewCollectionForm() {
+  const select = $("collection-new-parent");
+  select.replaceChildren(h("option", { value: "", textContent: "My Library (top level)" }),
+    ...state.collections.map((c) => h("option", { value: String(c.id), textContent: c.path })));
+  select.value = "";
+  $("collection-new-name").value = $("collection-search").value.trim();
+  $("collection-new-error").hidden = true;
+  $("collection-new-btn").hidden = true;
+  $("collection-new-form").hidden = false;
+  $("collection-new-name").focus();
+}
+
+/**
+ * Close the form (back to the "New collection..." button).
+ *
+ * @returns {void}
+ */
+function closeNewCollectionForm() {
+  $("collection-new-form").hidden = true;
+  $("collection-new-btn").hidden = false;
+}
+
+/**
+ * Create the collection described by the form.
+ *
+ * @returns {Promise<void>}
+ */
+async function submitNewCollectionForm() {
+  if (state.creatingCollection) return;
+  const name = $("collection-new-name").value;
+  const err = $("collection-new-error");
+  if (!name.trim()) {
+    err.textContent = "Type a name first";
+    err.hidden = false;
+    $("collection-new-name").focus();
+    return;
+  }
+  const parent = $("collection-new-parent").value;
+  state.creatingCollection = true;
+  $("collection-new-create").disabled = true;
+  try {
+    await createCollection(name, parent ? Number(parent) : null);
+    closeNewCollectionForm();
+  } catch (e) {
+    err.textContent = e.message;
+    err.title = e.message;
+    err.hidden = false;
+  } finally {
+    state.creatingCollection = false;
+    $("collection-new-create").disabled = false;
+  }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -854,7 +993,8 @@ function bindEvents() {
       e.preventDefault();
       e.stopPropagation();
       const li = list.querySelector("li.active:not(.dd-empty)");
-      if (li) chooseCollection(li.dataset.id === "" ? null : Number(li.dataset.id));
+      if (li && li.dataset.create) quickCreateCollection(li.dataset.create);
+      else if (li) chooseCollection(li.dataset.id === "" ? null : Number(li.dataset.id));
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -862,6 +1002,27 @@ function bindEvents() {
       $("collection-btn").focus();
     }
   });
+  // New collection form. Its keys stay inside it: Enter creates (never saves the item), Escape cancels.
+  $("collection-new-btn").addEventListener("click", openNewCollectionForm);
+  $("collection-new-cancel").addEventListener("click", () => {
+    closeNewCollectionForm();
+    $("collection-search").focus();
+  });
+  $("collection-new-create").addEventListener("click", submitNewCollectionForm);
+  $("collection-new-form").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName !== "BUTTON") {
+      e.preventDefault();
+      e.stopPropagation();
+      submitNewCollectionForm();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeNewCollectionForm();
+      $("collection-search").focus();
+    }
+  });
+  $("collection-new-form").addEventListener("input", () => ($("collection-new-error").hidden = true));
+
   // Close the dropdown when clicking or tabbing anywhere else.
   const closeIfOutside = (e) => {
     if (!$("collection-panel").hidden && !$("collection-picker").contains(e.target)) toggleCollectionPanel(false);

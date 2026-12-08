@@ -1,0 +1,8 @@
+panel,measure,previous,current,test,p,assumption_check,note
+A,started with the preferred port taken,0/10,10/10,Fisher exact (2x2),1.082508822446903e-05,independent trials (fresh library + port each),neighbour untouched 10/10 vs 10/10
+A,"2.13.0 after the probe fix, silent program (s), median [range]",,7.00 [6.50-7.00] (n=3),descriptive (partial rerun),nan,,rerun stopped by the host at trial A5 (low memory)
+A,"2.13.0 after the probe fix, http program (s), median [range]",,2.80 [2.80-2.80] (n=3),descriptive (partial rerun),nan,,rerun stopped by the host at trial A5 (low memory)
+A,"launcher time to outcome, port taken (s), median [IQR]",15.36 [12.58-18.06],6.69 [2.79-10.52],Mann-Whitney U,0.00018267179110955002,Shapiro-Wilk p 0.000 / 0.000,previous: time until it refuses; current: time until the server answers
+B,"cold start, free port (s), median [IQR]",6.08 [6.06-6.10],2.73 [2.72-2.77],paired t-test,5.434112895135564e-19,Shapiro-Wilk p differences 0.055,"paired by trial, order alternated; median difference current-previous -3.345 s; exit 0 20/20"
+C,old process still alive 15 s after Restart,5/5,0/5,Fisher exact (2x2),0.007936507936507938,independent trials,restarted 5/5 vs 5/5
+C,"restart time until a new process serves (s), median [IQR]",2.32 [2.30-2.33],2.99 [2.97-3.21],Mann-Whitney U,0.015873015873015872,Shapiro-Wilk p 0.004 / 0.001,

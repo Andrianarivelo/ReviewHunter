@@ -102,31 +102,38 @@ def handle(message: dict) -> dict:
     """Answer one request. Never raises: errors are answers too."""
     from . import config, launcher
 
+    from . import ports
+
     cmd = (message or {}).get("cmd")
-    url = f"http://{config.HOST}:{config.PORT}"
-    base = {"host": HOST_NAME, "host_version": __version__, "root": str(ROOT), "url": url}
+    host = config.HOST
+    url_of = lambda port: f"http://{host}:{port}"  # noqa: E731
+    # "url" is where ReviewHunter really is: a fallback port when another program holds 8765. The
+    # connector adopts it, so it never keeps knocking at the other program's door.
+    base = {"host": HOST_NAME, "host_version": __version__, "root": str(ROOT), "url": url_of(config.PREFERRED_PORT),
+            "ports": ports.candidate_ports()}
     try:
         if cmd == "hello":
-            found = launcher.probe(config.HOST, config.PORT)
-            return {**base, "ok": True, "running": launcher.classify(found) == "same"}
+            loc = ports.locate(host)
+            running = loc.state == "same"
+            return {**base, "ok": True, "running": running, "url": url_of(loc.port) if running else base["url"]}
         if cmd != "start":
             return {**base, "ok": False, "error": f"unknown command {cmd!r}"}
-        found = launcher.probe(config.HOST, config.PORT)
-        state = launcher.classify(found)
-        if state == "same":
-            return {**base, "ok": True, "state": "running", "version": found.get("version")}
-        if state == "foreign":
-            return {**base, "ok": False, "error": f"port {config.PORT} is used by another program"}
-        replaced = state == "stale"
-        if replaced and not launcher.stop_instance(config.HOST, config.PORT, found):
-            return {**base, "ok": False, "error": "an older ReviewHunter could not be stopped"}
+        plan = launcher.prepare(host)
+        if plan["action"] == "error":
+            _log(f"start refused: {plan['error']}")
+            return {**base, "ok": False, "error": plan["error"]}
+        if plan["action"] == "open":
+            return {**base, "ok": True, "state": "running", "version": __version__, "url": url_of(plan["port"])}
         proc = launcher.start_background()
-        ok, why = launcher.wait_ready(config.HOST, config.PORT, proc)
-        _log(f"start: ok={ok} replaced={replaced} {why}")
+        ok, port, why = launcher.wait_ready(host, proc)
+        _log(f"start: ok={ok} port={port} busy={plan.get('busy')} replaced={plan['replaced']} {why}")
         if not ok:
             return {**base, "ok": False, "error": f"ReviewHunter did not start: {why}",
                     "log": str(launcher.log_path())}
-        return {**base, "ok": True, "state": "replaced" if replaced else "started", "version": __version__}
+        note = (f"port {plan['busy']} is used by another program, so ReviewHunter uses port {port}"
+                if plan.get("busy") and port != plan["busy"] else "")
+        return {**base, "ok": True, "state": "replaced" if plan["replaced"] else "started", "version": __version__,
+                "url": url_of(port), "note": note}
     except Exception as e:   # the extension shows this text
         _log(f"error: {e!r}")
         return {**base, "ok": False, "error": str(e) or e.__class__.__name__}

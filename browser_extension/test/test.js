@@ -16,7 +16,7 @@ import {
 } from "../src/shared/identifiers.js";
 import { parseCreator, parseCreators, normalizeDate, splitKeywords, cleanIsbns } from "../src/extract/normalize.js";
 import { parseKev, kevToPayload } from "../src/extract/coins.js";
-import { matchPending, normalizeServerUrl } from "../src/settings.js";
+import { matchPending, normalizeServerUrl, candidatePorts, discoveryCandidates, effectiveServerUrl } from "../src/settings.js";
 
 /** @type {{name: string, ok: boolean, detail: string}[]} */
 const results = [];
@@ -102,6 +102,16 @@ await group("identifiers", () => {
   eq(fileNameFromUrl("https://arxiv.org/pdf/1706.03762v7"), "1706.03762v7.pdf", "file name gets .pdf");
   eq(fileNameFromUrl("https://www.sciencedirect.com/science/article/pii/S1/pdfft?md5=1&pid=1-s2.0-S1-main.pdf"), "1-s2.0-S1-main.pdf", "file name from pid query");
   eq(normalizeServerUrl("127.0.0.1:8765/"), "http://127.0.0.1:8765", "server URL normalised");
+  // Port fallback (same list as doi_hunter_web/ports.py): 8765, then 8767-8774; 8766 is the Word add-in.
+  eq(candidatePorts(), [8765, 8767, 8768, 8769, 8770, 8771, 8772, 8773, 8774], "candidate ports");
+  eq(discoveryCandidates("http://127.0.0.1:8765").slice(0, 2), ["http://127.0.0.1:8765", "http://127.0.0.1:8767"], "local default: fallback ports searched");
+  eq(discoveryCandidates("localhost:9000").length, 9, "custom local port: its own fallback family");
+  eq(discoveryCandidates("https://127.0.0.1:8765"), [], "https address never second-guessed");
+  eq(discoveryCandidates("http://192.168.1.20:8765"), [], "remote address never second-guessed");
+  eq(effectiveServerUrl("http://127.0.0.1:8765", "http://127.0.0.1:8769"), "http://127.0.0.1:8769", "found on a fallback port: used");
+  eq(effectiveServerUrl("http://127.0.0.1:8765", "http://127.0.0.1:8775"), "http://127.0.0.1:8765", "outside the family (dev copy): ignored");
+  eq(effectiveServerUrl("http://127.0.0.1:8765", "http://evil.example:8767"), "http://127.0.0.1:8765", "other host: ignored");
+  eq(effectiveServerUrl("http://127.0.0.1:8765", undefined), "http://127.0.0.1:8765", "nothing found: configured");
 });
 
 await group("interstitial", async () => {

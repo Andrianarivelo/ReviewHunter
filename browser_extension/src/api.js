@@ -97,6 +97,27 @@ export function getCollections() {
 }
 
 /**
+ * POST /connector/collections: create a collection (top level or inside `parentId`). A collection of the
+ * same name under the same parent is returned instead of a duplicate (`existing: true`).
+ * ReviewHunter before 2.13 has no such route: the app's own /api/collections is used then.
+ *
+ * @param {string} name  Name.
+ * @param {?number} [parentId]  Parent collection id (null = top level).
+ * @returns {Promise<{collection: {id: number, name: string, path: string}, existing: boolean, collections: object[]}>}
+ */
+export async function createCollection(name, parentId = null) {
+  try {
+    return await request("/connector/collections", { json: { name, parent_id: parentId ?? null }, timeout: 8000 });
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) throw e;
+    if (e.status === 404 && !/not found/i.test(e.message)) throw e;   // "parent no longer exists" stays an error
+    const made = await request("/api/collections", { json: { name, parent_id: parentId ?? null }, timeout: 8000 });
+    const collections = await getCollections();
+    return { collection: collections.find((c) => c.id === made.id) || { ...made, path: made.name }, existing: false, collections };
+  }
+}
+
+/**
  * GET /connector/tags.
  *
  * @returns {Promise<Array<{name: string, color: ?string, count: number}>>}

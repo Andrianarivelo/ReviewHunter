@@ -15,7 +15,7 @@ attaching them to the existing item (matched by DOI) or to a new one.
 ## Install (Chrome, Edge, Brave, Vivaldi)
 
 1. Start ReviewHunter from its desktop shortcut (the connector talks to
-   `http://127.0.0.1:8765`).
+   `http://127.0.0.1:8765`, and finds ReviewHunter by itself on 8767-8774 when another program uses 8765).
 2. Open `chrome://extensions` (Edge: `edge://extensions`).
 3. Turn on **Developer mode** (top right).
 4. Click **Load unpacked** and select this folder: `D:\Apps\ReviewHunter\browser_extension`.
@@ -76,6 +76,10 @@ ReviewHunter once from its shortcut. Real-browser test: `tools/extension_launch_
 | A local PDF tab | Click **Save PDF** if the browser grants file access. Otherwise click **Choose PDF file**, select the PDF, choose a collection and click **Import PDF**. Both routes import the full document. |
 | Any other page | Saved as a web page (optional HTML snapshot, see Options). |
 
+- New collection while saving (1.5): open *Collection*, type a name that does not exist and press
+  **Enter** (*Create "name"*, top level), or click **New collection...** to choose where it goes
+  (top level or inside another collection). An existing collection of that name at that place is
+  selected instead of creating a twin. The paper, PDF or web page is then saved into it as usual.
 - Keyboard: **Ctrl+Shift+Y** (macOS: Cmd+Shift+Y) opens the popup, **Enter** saves.
   Change it at `chrome://extensions/shortcuts`.
 - To enable direct local PDF saving in Chrome, Edge, or Brave, right-click the ReviewHunter icon,
@@ -155,7 +159,7 @@ remembered for 24 h: open the PDF yourself and click the button to attach it.
 | `contextMenus` | Right-click save actions. |
 | `notifications` | "PDF saved" confirmation for saves that finish outside the popup (auto attach, context menu, hand-off). |
 | `alarms` | Poll `/connector/handoffs` once a minute so a hand-off made while the app tab was closed is still run. |
-| content script on `127.0.0.1:8765` / `localhost:8765` | The app page hands failed downloads to the extension through `window.postMessage`; nothing else is read from the page. |
+| content script on `127.0.0.1` / `localhost`, ports 8765 and 8767-8774 | The app page hands failed downloads to the extension through `window.postMessage`; nothing else is read from the page. The extra ports are where ReviewHunter goes when another program uses 8765. |
 | `http://127.0.0.1/*`, `http://localhost/*` | Talk to the local ReviewHunter server. |
 | `<all_urls>` | Download PDFs **with your browser session** from whichever publisher hosts them (this is what makes closed-access downloads work), and count references for the badge. |
 

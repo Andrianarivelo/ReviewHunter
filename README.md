@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-2.12.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
+[![Version](https://img.shields.io/badge/version-2.13.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Issues](https://img.shields.io/github/issues/Andrianarivelo/ReviewHunter)](https://github.com/Andrianarivelo/ReviewHunter/issues)
 [![Size](https://img.shields.io/github/repo-size/Andrianarivelo/ReviewHunter.svg)](https://github.com/Andrianarivelo/ReviewHunter)
@@ -10,6 +10,23 @@
 collect papers and books, find legal PDFs, organise them in nested collections and tags, read and annotate
 PDFs, write notes, and cite in Word or LaTeX with 10,000+ citation styles. Everything runs on your computer
 (SQLite + your files); Google Drive is optional for storage and backups.
+
+### Never blocked by a busy port; new collections while saving (2.13)
+
+**Another program on port 8765?** ReviewHunter no longer refuses to start. It leaves that program alone
+and takes the next free port of a short fixed list (8767 to 8774; 8766 stays for the Word add-in). The
+desktop shortcut, the browser connector's *Start ReviewHunter* button and Settings > Restart all find it
+there, and the connector follows it by itself (Options keeps showing the address you set, with a note
+when ReviewHunter was found elsewhere). Launching it explicitly on one port (`--port 8080`) still means
+exactly that port. One library is now served by one ReviewHunter at most, whatever the port: the server
+holds a lock in the library folder (`server.lock`) and records where it runs (`server.json`).
+
+**A new library folder while you add papers.** In the connector popup, *Save to* > type a name that does
+not exist yet and press Enter (*Create "name"*), or *New collection...* to put it inside another
+collection. The same choice is in the app's *Add by identifier* dialog (*Create a new collection...*).
+Typing the name of a collection that already exists at that place selects it instead of making a twin.
+
+Also fixed: Settings > Restart with the app open left the old server process running in the background.
 
 ### Import the papers a document cites (2.12)
 
@@ -255,7 +272,7 @@ detections. Reporting checks distinguish unavailable text from an assessed paper
 
 ### First steps
 
-1. Open **ReviewHunter** from its shortcut (Start menu or Desktop on Windows, Launchpad or Applications on macOS, the application menu on Linux). The app opens at `http://127.0.0.1:8765`; clicking again just brings it back.
+1. Open **ReviewHunter** from its shortcut (Start menu or Desktop on Windows, Launchpad or Applications on macOS, the application menu on Linux). The app opens at `http://127.0.0.1:8765` (or the next free port, 8767 to 8774, when another program uses 8765); clicking again just brings it back.
 2. **Coming from Zotero?** Settings > Zotero: tick the libraries to sync and click *Sync now* (or Import > *Migrate from Zotero* for a one-time copy). Zotero's files are only read.
 3. **Browser connector:** Start menu / Applications > ReviewHunter Add-ons > **ReviewHunter for Firefox** (or Chrome, Edge, Brave, Safari), or the *Add to ...* buttons in Settings > Browser Connector.
 4. **Word add-in:** **ReviewHunter for Word** (or Settings > Word Add-in > *Add to Word*): click **Yes** on the Windows certificate warning, then restart Word: References tab > ReviewHunter.
@@ -317,6 +334,12 @@ venv, `plot` with a Python that has matplotlib and SciPy; launcher `benchmarks/R
 Word add-in CA were accepted 20/20 with the 2.10 CA and 0/20 with the name-constrained 2.11 CA (Fisher exact
 p = 1.5e-11); in a real Firefox the 2.10 connector code passed 7/9 checks in each of 3 runs (no tab reuse, no
 Referer on PDF requests) and 2.11 passed 9/9 in each run; Chromium 2.11 9/9 (`N_addons.png`, CSVs beside it).
+`benchmarks/benchmark_port_fallback.py` (Benchmark O, 2.12 vs 2.13, real launches with a fresh library and port
+each): with another program on the preferred port 2.12 started 0/10 times and 2.13 10/10 (Fisher p = 1.1e-5),
+the other program untouched every time; cold start on a free port 6.08 s vs 2.73 s (paired t-test, n = 10);
+Settings > Restart with the app open left the old process running 5/5 times in 2.12, 0/5 in 2.13
+(`O_port_fallback.png`, CSVs and `O_statistics.csv` beside it). `tools/extension_port_fallback_e2e.py` replays the
+connector side in a real Chromium: *Start ReviewHunter* while another program holds 8765.
 
 ## Easy install (Windows, macOS, Linux)
 
@@ -399,7 +422,7 @@ python3 run.py
 
 The first launch creates a local `.venv/` next to the project and installs dependencies into it (one-time, ~10s). Every subsequent launch just reuses that venv. No global `pip install`, no system pollution. Delete `.venv/` (or pass `--reinstall`) to start fresh.
 
-ReviewHunter then starts on `http://127.0.0.1:8765` and your browser opens automatically.
+ReviewHunter then starts on `http://127.0.0.1:8765` (the next free port of 8767-8774 if another program already uses 8765; `REVIEWHUNTER_PORT` changes the preferred port) and your browser opens automatically.
 
 The library lives at `~/ReviewHunter/` (override with `REVIEWHUNTER_HOME=...`). Renamed PDFs go in `~/ReviewHunter/papers/`; the catalog is `~/ReviewHunter/library.db` (SQLite).
 
