@@ -1,0 +1,2 @@
+comparison,test,table,p_value,smallest_possible_p,note
+recovered: 1.5.1 vs 1.5.0,"Fisher exact, two-sided","[[5, 0], [0, 5]]",0.007937,0.007937,"binary outcome, independent trials, exact test: no distribution assumed; time compared descriptively only (1.5.0 never recovers within 30 s)"

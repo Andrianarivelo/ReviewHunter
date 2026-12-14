@@ -14,7 +14,7 @@
  *   - The background compares its BUILD with the manifest on disk when it wakes up (isStale).
  *   - The popup compares its own BUILD (fresh from disk) with the one the background reports.
  * A difference means the background is old: chrome.runtime.reload() loads everything again (settings
- * are kept). reloadOnce() allows one reload per target version, so a mistake can never loop.
+ * are kept). reloadOnce() allows two reloads per target version at most, so a mistake can never loop.
  *
  * BUILD must equal "version" in manifest.json: tests/test_ports.py checks it.
  *
@@ -27,10 +27,12 @@ const chrome = globalThis.browser ?? globalThis.chrome;
 /** Version of this code. Change it together with "version" in manifest.json. */
 export const BUILD = "1.5.1";
 
-/** chrome.storage.local key: the last reload done to finish an update ({target, at}). */
+/** chrome.storage.local key: the reloads done to finish an update ({target, at, tries}). */
 const RELOAD_KEY = "updateReload";
 /** A second reload for the same version is allowed after this long (ms): the first one may have failed. */
 const RELOAD_RETRY_AFTER = 5 * 60 * 1000;
+/** Never more reloads than this for one target version. */
+const RELOAD_MAX_TRIES = 2;
 
 /**
  * Version in the manifest file on disk now (not the one the browser loaded).
@@ -58,8 +60,8 @@ export async function isStale(running = BUILD) {
 }
 
 /**
- * Reload the connector to finish an update, at most once per target version (twice if the first try
- * is older than five minutes). The record is in storage.local, which survives the reload.
+ * Reload the connector to finish an update: once per target version, and a second and last time if the
+ * first try is older than five minutes. The record is in storage.local, which survives the reload.
  *
  * @param {string} target  Version the reload should bring.
  * @param {{delay?: number}} [opts]  delay: wait before reloading (ms), so a message can be read.
@@ -68,8 +70,9 @@ export async function isStale(running = BUILD) {
 export async function reloadOnce(target, opts = {}) {
   const stored = await chrome.storage.local.get(RELOAD_KEY).catch(() => ({}));
   const last = stored[RELOAD_KEY];
-  if (last && last.target === target && Date.now() - last.at < RELOAD_RETRY_AFTER) return false;
-  await chrome.storage.local.set({ [RELOAD_KEY]: { target, at: Date.now() } });
+  const tries = last && last.target === target ? last.tries || 1 : 0;
+  if (tries >= RELOAD_MAX_TRIES || (tries && Date.now() - last.at < RELOAD_RETRY_AFTER)) return false;
+  await chrome.storage.local.set({ [RELOAD_KEY]: { target, at: Date.now(), tries: tries + 1 } });
   setTimeout(() => chrome.runtime.reload(), opts.delay || 0);
   return true;
 }

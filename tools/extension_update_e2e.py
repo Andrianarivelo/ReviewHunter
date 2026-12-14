@@ -171,13 +171,16 @@ async def run(args) -> int:
 # Second scenario: update, then browser restart (old background behind a new manifest)
 # ======================================================================================
 
-def replace_files(ext_dir: Path, version: str = "") -> str:
-    """Replace the connector's files with the current ones (an update). ``version``: pretend a next one."""
+def replace_files(ext_dir: Path, version: str = "", source: Path = ROOT / "browser_extension") -> str:
+    """Replace the connector's files with those of ``source`` (an update; default: the current connector).
+
+    ``version``: pretend a next version (manifest and build.js). Returns the version now on disk.
+    """
     for name in RUNTIME:
         target = ext_dir / name
         if target.is_dir():
             shutil.rmtree(target)
-        src = ROOT / "browser_extension" / name
+        src = Path(source) / name
         shutil.copytree(src, target) if src.is_dir() else shutil.copy2(src, target)
     manifest = ext_dir / "manifest.json"
     data = json.loads(manifest.read_text(encoding="utf-8"))
