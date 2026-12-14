@@ -349,8 +349,38 @@ Python, the installer gets a private one for your user account with [uv](https:/
 | System | Do this | |
 |---|---|---|
 | **macOS** (Apple silicon and Intel) | open **Terminal** and paste:<br>`curl -fsSL https://github.com/Andrianarivelo/ReviewHunter/releases/latest/download/install.sh \| bash` | ReviewHunter then appears in **Launchpad**, **Spotlight** and **Applications** |
-| **Windows 10/11** | download **Install-ReviewHunter.bat** from the [latest release](https://github.com/Andrianarivelo/ReviewHunter/releases/latest) and double-click it, or paste in PowerShell:<br>`irm https://github.com/Andrianarivelo/ReviewHunter/releases/latest/download/install.ps1 \| iex` | **Start menu** and **Desktop** shortcuts |
+| **Windows 10/11** | download **ReviewHunter-Setup.exe** from the [latest release](https://github.com/Andrianarivelo/ReviewHunter/releases/latest) and double-click it (everything inside, works offline; see below). Alternative that downloads what it needs: **Install-ReviewHunter.bat** from the [latest release](https://github.com/Andrianarivelo/ReviewHunter/releases/latest) and double-click it, or paste in PowerShell:<br>`irm https://github.com/Andrianarivelo/ReviewHunter/releases/latest/download/install.ps1 \| iex` | **Start menu** and **Desktop** shortcuts |
 | **Linux** (Ubuntu, Debian, Fedora, openSUSE, Arch) | paste in a terminal:<br>`curl -fsSL https://github.com/Andrianarivelo/ReviewHunter/releases/latest/download/install.sh \| bash` | application menu and Desktop entries |
+
+### Windows: one setup program, nothing else to download
+
+**ReviewHunter-Setup.exe** (about 35 MB) contains the app and a complete private Python with every
+dependency. Double-click it: no Python, no internet connection and no administrator password are needed.
+It copies the program (240 MB) to `%LOCALAPPDATA%\Programs\ReviewHunter`, tests that the app really
+starts, creates the Start menu and Desktop shortcuts, registers the helper that lets the browser connector
+start ReviewHunter, and can set up the Word add-in. Its last page offers to start ReviewHunter and to add
+the connector to your default browser. Running a newer setup upgrades in place (the running app is closed
+first); **Settings > Apps** in Windows removes it. The library in `~/ReviewHunter` is never touched.
+
+| What | Automatic | What is left to you, and why |
+|---|---|---|
+| App, Python, dependencies, shortcuts, browser launcher | yes | nothing |
+| Word add-in | yes, when Word is installed and the box is ticked | click **Yes** once: Windows asks before it trusts the local certificate |
+| Firefox connector | opened in Firefox | click **Add** |
+| Chrome / Edge / Brave connector | extensions page and folder opened, path copied | **Developer mode > Load unpacked > paste**. Chromium browsers only install silently from their own stores |
+| The setup file itself | | it is not code-signed: Windows SmartScreen shows *Windows protected your PC*; click **More info > Run anyway** |
+
+Build it yourself with `python installer/windows/build_setup.py` (or double-click
+`installer\windows\Build-Setup.cmd`); the build computer needs [uv](https://docs.astral.sh/uv/) and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php). Result: `dist\ReviewHunter-Setup.exe` and a
+`.json` report with its SHA-256. Unattended install: `ReviewHunter-Setup.exe /VERYSILENT`
+(add `/DIR="..."` for another folder, `/MERGETASKS="!desktopicon"` for no Desktop shortcut).
+
+Why a bundled Python and not one frozen `.exe`: ReviewHunter restarts itself, is started by the browser
+through a helper script, serves the connector and the Word add-in from plain folders and can add optional
+packages later. A frozen executable breaks all of that and is flagged more often by antivirus software.
+
+### Other ways to install
 
 From the unzipped **ReviewHunter.zip** you can also double-click `Install-ReviewHunter.bat` (Windows) or
 `Install ReviewHunter.command` (macOS; the first time, right-click it > **Open**, because macOS asks

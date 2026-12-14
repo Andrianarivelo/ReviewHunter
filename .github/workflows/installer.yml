@@ -283,6 +283,118 @@ jobs:
         run: |
           if ('${{ steps.run.outputs.ok }}' -ne 'true') { throw 'Installation or startup failed. See result artifact and logs.' }
 
+  windows-setup:
+    # ReviewHunter-Setup.exe: one file with the app and a private Python inside. Built here from this commit,
+    # then installed with the PATH reduced to Windows itself (no Python, no git, no uv reachable) and with
+    # pip pointed at a dead index: the install must succeed offline, start from its shortcut and uninstall.
+    name: windows / setup-exe
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Inno Setup (compiler of the setup program)
+        shell: pwsh
+        run: |
+          $found = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
+          if (-not $found) { choco install innosetup -y --no-progress }
+      - name: Build ReviewHunter-Setup.exe
+        shell: pwsh
+        run: |
+          uv run --no-project --python 3.12 python installer/windows/build_setup.py
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          Get-Content dist/ReviewHunter-Setup.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReviewHunter-Setup
+          path: |
+            dist/ReviewHunter-Setup.exe
+            dist/ReviewHunter-Setup.json
+          retention-days: 14
+      - name: Install without Python, start from the shortcut
+        id: run
+        shell: pwsh
+        run: |
+          $start = Get-Date; $ok = $false
+          $target = "$env:LOCALAPPDATA\Programs\ReviewHunter"
+          $setup = (Resolve-Path dist/ReviewHunter-Setup.exe).Path
+          $fullPath = $env:PATH
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:PIP_INDEX_URL = "http://127.0.0.1:9/simple"      # any attempt to download a package fails at once
+          $env:REVIEWHUNTER_NO_DIALOGS = "1"
+          if (Get-Command python -ErrorAction SilentlyContinue) { throw "python is still reachable: the test would prove nothing" }
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=$PWD\setup.log" -Wait -PassThru
+          "setup exit code: $($p.ExitCode)"
+          Get-Content "$env:TEMP\reviewhunter-install.log" -Tail 40 -ErrorAction SilentlyContinue
+          $manifest = if (Test-Path "$target\install.json") { Get-Content "$target\install.json" -Raw | ConvertFrom-Json } else { $null }
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ReviewHunter.lnk"
+          $ok = ($p.ExitCode -eq 0) -and $manifest -and $manifest.bundled_runtime -and `
+                ($manifest.python -like "$target\python\*") -and (Test-Path $lnk) -and `
+                (Test-Path "$target\unins000.exe") -and (Test-Path "$target\browser_extension\manifest.json") -and `
+                (Test-Path "HKCU:\Software\Google\Chrome\NativeMessagingHosts\org.reviewhunter.launcher")
+          "installed: $ok"
+          if ($ok) {
+            # Open the Start menu shortcut itself (what a click does) and check WHICH instance answers.
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            "shortcut: $($s.TargetPath) $($s.Arguments) in $($s.WorkingDirectory)"
+            $ok = $s.TargetPath -eq "$target\.venv\Scripts\pythonw.exe" -and $s.Arguments -like "*doi_hunter_web.launcher*"
+            Start-Process $lnk
+            $inst = $null
+            for ($i = 0; $i -lt 120 -and -not $inst; $i++) {
+              try { $inst = Invoke-RestMethod http://127.0.0.1:8765/api/system/instance -TimeoutSec 2 } catch { Start-Sleep 1 }
+            }
+            $inst | ConvertTo-Json
+            $ok = $ok -and $inst -and ($inst.root -eq $target) -and ($inst.launched_by -eq "launcher")
+          }
+          $seconds = [int]((Get-Date) - $start).TotalSeconds
+          $env:PATH = $fullPath
+          New-Item -ItemType Directory -Force result | Out-Null
+          $json = @{ platform = "windows-latest"; scenario = "bare"; method = "setup-exe"; success = [bool]$ok; seconds = $seconds; python = "none"; run_id = "${{ github.run_id }}" } | ConvertTo-Json -Compress
+          Set-Content -Path result/result.json -Value $json -Encoding utf8NoBOM
+          $json
+          "ok=$(([bool]$ok).ToString().ToLower())" >> $env:GITHUB_OUTPUT
+      - name: Running the setup again upgrades in place (the running app is closed, the environment is kept)
+        if: steps.run.outputs.ok == 'true'
+        shell: pwsh
+        run: |
+          $target = "$env:LOCALAPPDATA\Programs\ReviewHunter"
+          Set-Content "$target\.venv\Lib\site-packages\added_by_user.txt" keep
+          Set-Content "$target\doi_hunter_web\removed_upstream.py" "# stale"
+          $p = Start-Process dist/ReviewHunter-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "second setup run failed ($($p.ExitCode))" }
+          $alive = $true
+          try { Invoke-RestMethod http://127.0.0.1:8765/api/system/instance -TimeoutSec 2 | Out-Null } catch { $alive = $false }
+          if ($alive) { throw "the old app is still running" }
+          if (-not (Test-Path "$target\.venv\Lib\site-packages\added_by_user.txt")) { throw "packages added by the user were lost" }
+          if (Test-Path "$target\doi_hunter_web\removed_upstream.py") { throw "a file removed upstream lingers" }
+          if (-not (Test-Path "$target\install.json")) { throw "install.json missing after the upgrade" }
+      - name: Uninstall keeps the library and removes the program
+        if: steps.run.outputs.ok == 'true'
+        shell: pwsh
+        run: |
+          $target = "$env:LOCALAPPDATA\Programs\ReviewHunter"
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\ReviewHunter" | Out-Null
+          Set-Content "$env:USERPROFILE\ReviewHunter\marker.txt" keep
+          $p = Start-Process "$target\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          for ($i = 0; $i -lt 30 -and (Test-Path $target); $i++) { Start-Sleep 1 }   # the uninstaller finishes from a temporary copy
+          if (Test-Path $target) { throw "program folder still present" }
+          if (-not (Test-Path "$env:USERPROFILE\ReviewHunter\marker.txt")) { throw "library was touched" }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ReviewHunter.lnk") { throw "shortcut still present" }
+          if (Test-Path "HKCU:\Software\Google\Chrome\NativeMessagingHosts\org.reviewhunter.launcher") { throw "browser launcher still registered" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-windows-setup-exe-bare
+          path: |
+            result/result.json
+            setup.log
+          if-no-files-found: ignore
+      - name: Require successful installation
+        if: always()
+        shell: pwsh
+        run: |
+          if ('${{ steps.run.outputs.ok }}' -ne 'true') { throw 'Setup program install or startup failed. See result artifact and logs.' }
+
   macos:
     # Real Macs (Apple silicon). "system" uses the runner's Python; "private" forces the path taken on a
     # Mac without Python: install.sh installs a private Python with uv (no admin, no Xcode tools).

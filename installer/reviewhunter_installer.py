@@ -24,6 +24,11 @@ Usage
     python reviewhunter_installer.py --cli --yes     # unattended terminal install with defaults
     python reviewhunter_installer.py --uninstall     # remove program folder + shortcuts (keeps your library)
     python reviewhunter_installer.py --help          # all options
+
+Windows setup program (``ReviewHunter-Setup.exe``, built by ``installer/windows/build_setup.py``)
+    The setup program copies the app AND a complete private Python (``<install dir>/python``, every
+    dependency already inside) and then runs this file with ``--bundled-runtime``: steps 2 to 4 need no
+    download, no Python on the computer and no internet; steps 6 to 9 are exactly the same.
 """
 from __future__ import annotations
 
@@ -34,6 +39,7 @@ RELEASE_ZIP_URL = f"https://github.com/{GITHUB_REPO}/releases/latest/download/Re
 MIN_PYTHON = (3, 10)
 MIN_FREE_GB = 1.5                  # base install (venv + dependencies) is ~350 MB; keep a margin
 MIN_FREE_GB_SEMANTIC = 4.0         # PyTorch CPU + sentence-transformers models
+APP_PORTS = (8765, *range(8767, 8775))   # preferred port + fallbacks (same list as doi_hunter_web/ports.py)
 SELFTEST_TIMEOUT_S = 90            # first start compiles bytecode and creates the database
 PIP_EXPECTED_PACKAGES = 60         # rough count of resolved packages, only used to scale the progress bar
 REQUIRED_MODULES = ("fastapi", "uvicorn", "requests", "bs4", "pydantic", "libgen", "multipart", "pypdf",
@@ -44,6 +50,8 @@ COPY_EXCLUDE = {".git", ".venv", "venv", "secret", "build", "dist", "downloads",
                 ".claude", ".codex", "shots", "node_modules", "native_host"}
 COPY_EXCLUDE_SUFFIXES = (".egg-info", ".pyc", ".log", ".pem")
 # Program sub-folders replaced on upgrade (so files deleted upstream do not linger). .venv is kept.
+BUNDLED_RUNTIME_DIR = "python"     # <install dir>/python: the private Python shipped by ReviewHunter-Setup.exe
+MIN_FREE_GB_BUNDLED = 0.5          # the setup program already copied everything: only a small margin is needed
 CODE_DIRS = ("doi_hunter_web", "doi_hunter", "browser_extension", "word_addin", "scripts", "tools", "installer")
 
 # Window styling (matches the app: slate text, sky-blue accent)
@@ -155,6 +163,28 @@ def venv_python(target: Path, windowless: bool = False) -> Path:
     return target / ".venv" / "bin" / "python"
 
 
+def bundled_python(target: Path) -> Path:
+    """The private Python shipped by the Windows setup program (``<install dir>/python/python.exe``)."""
+    return target / BUNDLED_RUNTIME_DIR / ("python.exe" if IS_WINDOWS else "bin/python3")
+
+
+def venv_uses_bundled_runtime(target: Path) -> bool:
+    """True when ``<install dir>/.venv`` was made from the bundled Python of THIS folder.
+
+    Such an environment only holds launchers and what the person added later (semantic clustering):
+    it is kept on upgrade. Any other one (made by the older installer from a Python elsewhere on the
+    computer) is replaced, otherwise the shortcuts would keep starting the old interpreter.
+    """
+    try:
+        cfg = (target / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    values = {k.strip().lower(): v.strip() for k, _, v in (line.partition("=") for line in cfg.splitlines())}
+    home = values.get("home", "")
+    same_home = os.path.normcase(os.path.abspath(home)) == os.path.normcase(str(bundled_python(target).parent.resolve()))
+    return bool(home) and same_home and values.get("include-system-site-packages", "").lower() == "true"
+
+
 def console_python() -> str:
     """The console interpreter (python.exe) even when the installer runs under pythonw.exe.
 
@@ -189,6 +219,7 @@ class Options:
     word_addin: bool = False               # Windows only: opens the add-in setup window at the end
     chrome_extension: bool = True          # bundle/setup now, final Load unpacked action belongs to Chrome
     launch: bool = True
+    bundled_runtime: bool = False          # ReviewHunter-Setup.exe: Python + dependencies already in <target>/python
 
 
 class Reporter:
@@ -321,7 +352,8 @@ class Installer:
                                "Install-ReviewHunter.bat (Windows): they install a private Python for you.")
         self.sub_progress(0.2, "Python version OK")
         try:
-            import ensurepip  # noqa: F401  (missing on Debian/Ubuntu without python3-venv)
+            if not self.o.bundled_runtime:
+                import ensurepip  # noqa: F401  (missing on Debian/Ubuntu without python3-venv)
             import venv  # noqa: F401
         except ImportError:
             raise InstallError("Python's 'venv' module is missing.\n"
@@ -337,10 +369,15 @@ class Installer:
         if parent is None or not os.access(parent, os.W_OK):
             raise InstallError(f"No permission to write in {parent or target}. Choose another install folder.")
         free_gb = shutil.disk_usage(parent).free / 1e9
-        need = MIN_FREE_GB_SEMANTIC if self.o.semantic else MIN_FREE_GB
+        need = MIN_FREE_GB_SEMANTIC if self.o.semantic else MIN_FREE_GB_BUNDLED if self.o.bundled_runtime else MIN_FREE_GB
         if free_gb < need:
             raise InstallError(f"Not enough free disk space on {parent}: {free_gb:.1f} GB free, {need:.1f} GB needed.")
         self.sub_progress(0.6, f"{free_gb:.0f} GB free")
+        if self.o.bundled_runtime:   # everything is already on disk: no internet needed (offline install)
+            if not bundled_python(target).exists():
+                raise InstallError(f"The bundled Python is missing ({bundled_python(target)}). "
+                                   "Run ReviewHunter-Setup.exe again.")
+            return f"bundled Python {platform.python_version()}, {free_gb:.0f} GB free, offline"
         try:
             urlopen_verified(urllib.request.Request("https://pypi.org/simple/pip/", method="HEAD"), timeout=15)
         except Exception as e:
@@ -416,6 +453,8 @@ class Installer:
 
     def create_venv(self) -> str:
         py = venv_python(self.o.target)
+        if self.o.bundled_runtime:
+            return self.link_bundled_runtime()
         if py.exists():
             ok = subprocess.run([str(py), "-c", "import sys; assert sys.version_info >= (3, 10)"],
                                 capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -429,8 +468,36 @@ class Installer:
         self.run_cmd([str(py), "-m", "pip", "install", "--upgrade", "pip"], timeout=600)
         return "new environment"
 
+    def link_bundled_runtime(self) -> str:
+        """Make ``.venv`` a thin environment on top of the bundled Python (about one second, offline).
+
+        The rest of the program (shortcuts, browser launcher, reviewhunter:// links, add-on shortcuts)
+        starts ``<install dir>/.venv/Scripts/python(w).exe``: keeping that one address means an install
+        made by the setup program and one made by the older installer behave the same. A virtual
+        environment stores the absolute path of its Python, so it cannot be shipped: it is created here,
+        on the person's computer, and it sees the packages of the bundled Python
+        (``--system-site-packages``). Packages added later (semantic clustering) go into ``.venv``.
+        """
+        target = self.o.target
+        base = bundled_python(target)
+        kept = venv_uses_bundled_runtime(target)
+        if (target / ".venv").exists() and not kept:
+            self.log("Replacing the environment of the previous installer with the bundled Python.")
+            stop_running_app(target)
+            shutil.rmtree(target / ".venv", ignore_errors=True)
+            if (target / ".venv").exists():
+                raise InstallError(f"{target / '.venv'} is in use. Close ReviewHunter and run the setup again.")
+        self.sub_progress(0.3, "Linking the bundled Python")
+        self.run_cmd([str(base), "-m", "venv", "--without-pip", "--system-site-packages", str(target / ".venv")],
+                     timeout=300)
+        if not venv_python(target).exists():
+            raise InstallError("The Python environment could not be created from the bundled Python.")
+        return "bundled Python" + (" (your added packages are kept)" if kept else "")
+
     def install_dependencies(self) -> str:
         py = venv_python(self.o.target)
+        if self.o.bundled_runtime:
+            return "shipped with the setup program (nothing to download)"
         seen = 0
 
         def on_line(line: str) -> None:
@@ -577,8 +644,15 @@ class Installer:
                     self.created_shortcuts.append(str(setup_link))
                 base = Path(getattr(sys, "_base_executable", sys.executable))
                 lnk = places[-1] / f"Uninstall {APP_NAME}.lnk"
-                make_windows_shortcut(lnk, base, f'"{self.o.target / "installer" / "reviewhunter_installer.py"}" --uninstall',
-                                      Path.home(), icon, "Remove ReviewHunter (your library is kept)")
+                if self.o.bundled_runtime:
+                    # Removal belongs to the setup program's own uninstaller (also listed in Windows
+                    # Settings > Apps): it can delete the bundled Python, which cannot delete itself.
+                    make_windows_shortcut(lnk, self.o.target / "unins000.exe", "", Path.home(), icon,
+                                          "Remove ReviewHunter (your library is kept)")
+                else:
+                    make_windows_shortcut(lnk, base,
+                                          f'"{self.o.target / "installer" / "reviewhunter_installer.py"}" --uninstall',
+                                          Path.home(), icon, "Remove ReviewHunter (your library is kept)")
                 self.created_shortcuts.append(str(lnk))
         elif IS_LINUX and shutil.which("update-desktop-database"):
             apps = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "applications"
@@ -590,7 +664,7 @@ class Installer:
             "app": APP_NAME, "version": self.version, "installed_at": datetime.now().isoformat(timespec="seconds"),
             "target": str(self.o.target), "python": sys.executable, "shortcuts": self.created_shortcuts,
             "semantic": self.o.semantic, "platform": platform.platform(), "in_place": self.in_place,
-            "chrome_extension": self.extension,
+            "chrome_extension": self.extension, "bundled_runtime": self.o.bundled_runtime,
         }
         (self.o.target / "install.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if self.o.word_addin and IS_WINDOWS:
@@ -650,8 +724,12 @@ def launch_app(target: Path) -> None:
 
 
 def stop_running_app(target: Path) -> None:
-    """Before deleting a program folder, stop the server it is running (if any)."""
-    for port in (8765,):
+    """Before deleting a program folder, stop the server it is running (if any).
+
+    The app listens on 8765 or, when that port is taken, on one of its fallback ports
+    (doi_hunter_web.ports: 8767 to 8774; 8766 belongs to the Word add-in).
+    """
+    for port in APP_PORTS:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/system/instance", timeout=2) as r:
                 info = json.loads(r.read().decode("utf-8"))
@@ -1165,10 +1243,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--download", action="store_true", help="always download the latest release")
     parser.add_argument("--with-semantic", action="store_true", help="also install semantic clustering (~2 GB)")
     parser.add_argument("--no-shortcuts", action="store_true")
+    parser.add_argument("--no-desktop-shortcut", action="store_true", help="keep the menu shortcut only")
     parser.add_argument("--no-launch", action="store_true", help="do not start the app or open Chrome setup at the end")
     parser.add_argument("--no-chrome-extension", action="store_true", help="skip the Chrome setup step and shortcut")
     parser.add_argument("--setup-chrome", action="store_true", help="set up the bundled Chrome extension without reinstalling the app")
     parser.add_argument("--uninstall", action="store_true", help="remove the program folder and shortcuts")
+    parser.add_argument("--word-addin", action="store_true",
+                        help="Windows: also set up the Word add-in at the end (Windows asks to trust a certificate)")
+    parser.add_argument("--bundled-runtime", action="store_true",
+                        help="used by ReviewHunter-Setup.exe: the app and its Python are already in --target; "
+                             "finish the install offline (implies --cli --yes)")
     parser.add_argument("--verbose", "-v", action="store_true", help="print every command output line")
     args = parser.parse_args(argv)
 
@@ -1191,11 +1275,18 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0 if ok else 1
         return run_gui_uninstall(args.target)
 
+    if args.bundled_runtime:   # the setup program already copied the files: install in place, no questions
+        args.cli = args.yes = True
+        args.download = False
+        args.target = (args.target or (bundled_source() or default_install_dir())).expanduser().resolve()
+        args.source = args.target
     options = Options(
         target=args.target or default_install_dir(),
         source=None if args.download else (args.source or bundled_source()),
+        word_addin=args.word_addin,
+        bundled_runtime=args.bundled_runtime,
         semantic=args.with_semantic,
-        desktop_shortcut=not args.no_shortcuts,
+        desktop_shortcut=not (args.no_shortcuts or args.no_desktop_shortcut),
         menu_shortcut=not args.no_shortcuts,
         launch=not args.no_launch,
         chrome_extension=not args.no_chrome_extension,

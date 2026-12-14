@@ -19,3 +19,6 @@ paper_titles.txt      export-ignore
 secret/               export-ignore
 certs/                export-ignore
 PROJECT_MEMORY.md      export-ignore
+
+# Windows setup program sources (read by cmd.exe and Inno Setup)
+installer/windows/*.cmd  text eol=crlf
