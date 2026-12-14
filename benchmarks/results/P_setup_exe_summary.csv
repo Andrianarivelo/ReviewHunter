@@ -1,0 +1,4 @@
+method,runs,successes,median_s,min_s,max_s
+installer,5,5,61.0,45.0,62.0
+oneline,5,5,63.0,62.0,74.0
+setup-exe,5,5,28.0,24.0,36.0

@@ -376,6 +376,13 @@ Build it yourself with `python installer/windows/build_setup.py` (or double-clic
 `.json` report with its SHA-256. Unattended install: `ReviewHunter-Setup.exe /VERYSILENT`
 (add `/DIR="..."` for another folder, `/MERGETASKS="!desktopicon"` for no Desktop shortcut).
 
+Measured on clean GitHub Windows runners (5 runs per method, same commit): install plus first start from
+the shortcut takes a median of **28 s** with the setup program, against 61 s for `Install-ReviewHunter.bat`
+and 63 s for `install.ps1`; it was faster in 5 of 5 paired runs (median difference -31 s and -35 s, exact
+permutation test p = 0.0625, the smallest value 5 runs can give) and succeeded 5/5 with no Python reachable
+and package downloads blocked. Figure and data: `benchmarks/results/P_setup_exe.*`
+(`benchmarks/benchmark_setup_exe.py`).
+
 Why a bundled Python and not one frozen `.exe`: ReviewHunter restarts itself, is started by the browser
 through a helper script, serves the connector and the Word add-in from plain folders and can add optional
 packages later. A frozen executable breaks all of that and is flagged more often by antivirus software.

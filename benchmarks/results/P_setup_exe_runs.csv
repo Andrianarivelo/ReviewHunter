@@ -1,0 +1,16 @@
+run_id,method,success,seconds,seconds_adjusted
+49271129686,installer,True,48.0,45.0
+49271129686,oneline,True,65.0,62.0
+49271129686,setup-exe,True,36.0,36.0
+49272777514,installer,True,64.0,61.0
+49272777514,oneline,True,77.0,74.0
+49272777514,setup-exe,True,26.0,26.0
+49273412665,installer,True,65.0,62.0
+49273412665,oneline,True,66.0,63.0
+49273412665,setup-exe,True,24.0,24.0
+49273428358,installer,True,64.0,61.0
+49273428358,oneline,True,68.0,65.0
+49273428358,setup-exe,True,34.0,34.0
+49273446087,installer,True,62.0,59.0
+49273446087,oneline,True,66.0,63.0
+49273446087,setup-exe,True,28.0,28.0
