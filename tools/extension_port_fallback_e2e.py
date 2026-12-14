@@ -15,7 +15,11 @@ extension, the real native-messaging helper and a real server (throw-away librar
 Screenshots of the popup (light and dark) go to --shots.
 
 If 8765 is free when the test starts, the test holds it itself with a socket that never answers.
-The user's real library is never used (REVIEWHUNTER_HOME is a temporary folder).
+The user's real library is never used (REVIEWHUNTER_HOME is a temporary folder). The connector looks for
+ReviewHunter on every candidate port, so a ReviewHunter that is already running would be found instead of
+the test one: the test then refuses to start (exit code 2), and it stops at once if the server it reaches
+is not the test library. (2026-12-14: run while the real app was on 8767, it added a test item and two
+test collections to the real library and quit the real app. They were removed by hand; hence this guard.)
 
 Usage:  .venv/Scripts/python.exe tools/extension_port_fallback_e2e.py [--browser <chromium.exe>] [--headed]
                                                                     [--shots <folder>]
@@ -81,6 +85,13 @@ async def run(args) -> int:
         checks.append((name, ok, detail))
         print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
 
+    # Never next to a running ReviewHunter: the connector would find it and the test would write to it.
+    running = [p for p in [PREFERRED, *FALLBACKS] if up(f"http://127.0.0.1:{p}")]
+    if running:
+        print(f"REFUSED: ReviewHunter is already running on port {running[0]}. Quit it first (Settings > Quit): "
+              "this test creates items and collections and shuts the server down.")
+        return 2
+
     # The neighbour on 8765: the user's real one if present, else ours (accepts, never answers).
     blocker = None
     if port_free("127.0.0.1", PREFERRED):
@@ -135,8 +146,11 @@ async def run(args) -> int:
         check("startApp starts ReviewHunter on a fallback port", bool(st and st.get("online")) and port in FALLBACKS,
               f"{time.time() - t0:.1f} s, {server}, note: {(st or {}).get('note', '')}")
         info = http(f"{server}/api/system/instance") if server and up(server) else {}
-        check("that server serves the test library", os.path.normcase(info.get("library", "")) ==
-              os.path.normcase(str(home.resolve())), info.get("library", ""))
+        test_library = os.path.normcase(info.get("library", "")) == os.path.normcase(str(home.resolve()))
+        check("that server serves the test library", test_library, info.get("library", ""))
+        if not test_library:
+            server = ""                                # not ours: the cleanup below must not shut it down
+            raise RuntimeError("the connector reached a ReviewHunter that is not the test one: stopped before writing")
         stored = await ext.eval("chrome.storage.local.get(null)")
         check("configured address kept, found address remembered apart",
               stored.get("serverUrl") in (None, f"http://127.0.0.1:{PREFERRED}") and stored.get("activeServerUrl") == server,

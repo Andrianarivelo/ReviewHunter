@@ -208,3 +208,16 @@ def test_a_silent_program_costs_one_timeout_not_two():
         elapsed = time.perf_counter() - t0
     assert classify(found) == "foreign"
     assert elapsed < 1.8, f"{elapsed:.1f} s"
+
+
+def test_connector_build_matches_its_manifest():
+    """build.js BUILD is how a connector notices that the browser still runs its old background script.
+
+    It only works when BUILD is the manifest version: a difference would make the connector reload
+    itself for nothing (once), and an unchanged BUILD after a code change would hide an old background.
+    """
+    manifest = json.loads((ROOT / "browser_extension" / "manifest.json").read_text(encoding="utf-8"))
+    js = (ROOT / "browser_extension" / "src" / "build.js").read_text(encoding="utf-8")
+    assert re.search(r'export const BUILD = "([\d.]+)";', js).group(1) == manifest["version"]
+    background = (ROOT / "browser_extension" / "src" / "background.js").read_text(encoding="utf-8")
+    assert "build: BUILD" in background            # the status answer names the code that runs

@@ -29,6 +29,14 @@ disk with the loaded one and reloads the connector when they differ (settings ar
 button again). Before 1.4.1 this showed "unknown message startApp": click the reload arrow on the
 extension card in `chrome://extensions` once. Real-browser test: `tools/extension_update_e2e.py`.
 
+After a browser restart the half update is harder to see (1.5.1): Chrome reads the new manifest, so
+both versions agree, yet it still runs the background script it stored before the update. Seen as
+"It could not be started: Not found" while ReviewHunter was running on port 8767: the old background
+only knew port 8765. Each script now carries its own version (`src/build.js`, equal to the manifest
+version, checked by `tests/test_ports.py`): the background compares it with the manifest on disk
+when it wakes up, the popup compares its own with the one the background reports, and either one
+reloads the connector, once per version. Same test, second scenario.
+
 ## Install in Firefox or Safari (1.4)
 
 One source, one manifest per browser: `python tools/build_extensions.py` writes

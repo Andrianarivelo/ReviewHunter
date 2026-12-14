@@ -8,6 +8,7 @@
 
 import * as api from "../api.js";
 import { getSettings, setSettings, discoveryCandidates } from "../settings.js";
+import { BUILD, reloadOnce } from "../build.js";
 import { yearOf } from "../extract/normalize.js";
 import { runPickedPdf } from "../core/save.js";
 import { isLocalPdfUrl } from "../shared/identifiers.js";
@@ -42,6 +43,7 @@ const state = {
   saving: false,
   savedIds: [],
   creatingCollection: false,
+  oldBackground: false,
 };
 
 // ------------------------------------------------------------------------------------------
@@ -172,6 +174,26 @@ function reloadExtension(version) {
 }
 
 /**
+ * Same half update, seen after a browser restart: the manifest was read again (its version is the new
+ * one, so finishUpdateIfStale sees nothing) but the browser still runs the background script it stored
+ * before the update. The background reports its BUILD with its status; this popup, read from disk, knows
+ * the current one. When they differ (an old background reports none), reload the connector, once.
+ *
+ * @param {object} status  Answer of the background to {type: "status"}.
+ * @returns {Promise<boolean>} true when a reload was started.
+ */
+async function finishUpdateIfOldBackground(status) {
+  if (status && status.build === BUILD) return false;
+  state.oldBackground = true;
+  if (!(await reloadOnce(BUILD, { delay: 1200 }).catch(() => false))) return false;
+  $("offline-url").textContent = "";
+  $("offline-alt").textContent = "";
+  $("offline-reason").textContent = `The connector was updated to ${BUILD}. It restarts now: click the ReviewHunter button again in a second.`;
+  showState("offline");
+  return true;
+}
+
+/**
  * Initialise the popup: connection check, detection and option data in parallel.
  *
  * @param {{force?: boolean}} [opts]  force: re-ping even if the cached status is fresh.
@@ -187,6 +209,7 @@ async function init(opts = {}) {
   // Always a fresh ping (a few ms locally): the 20 s cache that keeps the toolbar badge cheap could
   // still say "online" just after ReviewHunter was quit, and the popup would then not start it.
   let status = await send({ type: "status", force: true });
+  if (await finishUpdateIfOldBackground(status)) return;
   if (!status.online && !opts.noStart) {
     // Not running: start it through the ReviewHunter helper (native messaging), then carry on.
     showState("starting");
@@ -204,6 +227,8 @@ async function init(opts = {}) {
     $("offline-reason").textContent = status.missing
       ? "The browser cannot start it yet: open ReviewHunter once from its desktop or Start menu shortcut (or reinstall it). From then on this button starts it for you."
       : `It could not be started${status.error ? `: ${status.error}` : "."}`;
+    // The reload that finishes an update was already tried and the old background still answers.
+    if (state.oldBackground) $("offline-reason").textContent += " The connector did not finish its update: open chrome://extensions and press the reload arrow of ReviewHunter Connector.";
     showState("offline");
     return;
   }

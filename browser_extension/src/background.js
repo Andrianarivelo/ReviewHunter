@@ -9,6 +9,7 @@
  * - keep the toolbar icon in sync (item count badge, grey icon when offline, green / amber
  *   check when the page's reference is already saved with / without its PDF);
  * - context menus (save page / link / selection);
+ * - finish its own update: an old background script kept by the browser reloads the connector (build.js);
  * - auto attach: when a Sci-Hub / SciDB article page opens for an item still missing its PDF
  *   (typically after the user completed a human check), download and attach it, then notify.
  *
@@ -21,6 +22,7 @@ import { runSave, runAttachPending } from "./core/save.js";
 import { acquirePdf } from "./core/pdf.js";
 import { runHandoff } from "./core/handoff.js";
 import { startServer, openAppInWindow, findServer } from "./core/launch.js";
+import { BUILD, isStale, reloadOnce } from "./build.js";
 import { getSettings, setSettings, setActiveServerUrl, getPending, matchPending, removePending } from "./settings.js";
 import { identifiersInText, isLikelyPdfUrl, isLocalPdfUrl, fileNameFromUrl, doiFromUrl, shadowLibraryKind } from "./shared/identifiers.js";
 
@@ -451,7 +453,8 @@ async function handleMessage(msg, sender) {
       return { accepted: enqueueHandoff(msg.handoff) };
     }
     case "status":
-      return getStatus({ force: !!msg.force });
+      // "build" tells the popup which background code answers (an old one has no such field): see build.js.
+      return { ...(await getStatus({ force: !!msg.force })), build: BUILD };
     case "detect": {
       const det = await detectInTab(msg.tabId);
       scheduleBadge(msg.tabId, 0);
@@ -562,6 +565,10 @@ function createMenus() {
     chrome.contextMenus.create({ id: "rh-open", title: "Open ReviewHunter library", contexts: ["action"] });
   });
 }
+
+// Every time the background wakes up: if the files on disk are a newer connector than this script
+// (ReviewHunter was updated and the browser kept the old background), reload once to run the new one.
+isStale().then(({ stale, target }) => (stale ? reloadOnce(target) : false)).catch(() => {});
 
 chrome.runtime.onInstalled.addListener(() => {
   createMenus();
