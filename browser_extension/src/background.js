@@ -18,7 +18,7 @@
 
 import * as api from "./api.js";
 import { detectInTab } from "./core/detect.js";
-import { runSave, runAttachPending } from "./core/save.js";
+import { runSave, runAttachPending, runReplacePdf } from "./core/save.js";
 import { acquirePdf } from "./core/pdf.js";
 import { runHandoff } from "./core/handoff.js";
 import { startServer, openAppInWindow, findServer } from "./core/launch.js";
@@ -497,6 +497,8 @@ chrome.runtime.onConnect.addListener((port) => {
       if (msg.request.collectionId !== undefined) await setSettings({ lastCollectionId: msg.request.collectionId || 0 }); // 0 = library root
     } else if (msg.type === "attachPending") {
       result = await runAttachPending(msg.request, onProgress);
+    } else if (msg.type === "replacePdf") {
+      result = await runReplacePdf(msg.request, onProgress);
     } else {
       result = { ok: false, itemIds: [], message: "unknown request" };
     }

@@ -95,7 +95,7 @@ function formatBytes(n) {
  * @param {{id: number, title: string}} saved  Saved item.
  * @param {string[]} candidates  PDF URLs.
  * @param {{tabId?: ?number, allowBackgroundTab: boolean, doi?: string, pageUrl?: string, rememberFailure?: boolean,
- *   shadow?: boolean}} opts
+ *   shadow?: boolean, replace?: boolean}} opts  replace: the PDF takes the place of the one attached.
  * @returns {Promise<boolean>} True when attached.
  */
 async function attachPdfTo(progress, stepId, saved, candidates, opts) {
@@ -151,14 +151,23 @@ async function attachPdfTo(progress, stepId, saved, candidates, opts) {
   }
   progress.set(stepId, { state: "done", label: `PDF found via ${res.via}`, detail: `${formatBytes(res.bytes.length)} from ${shortUrl(res.finalUrl)}` });
   const upId = `${stepId}-upload`;
-  progress.set(upId, { state: "running", label: "Attaching PDF" });
+  progress.set(upId, { state: "running", label: opts.replace ? "Replacing the PDF" : "Attaching PDF" });
   try {
     const previousId = saved.id;
-    const uploaded = await api.uploadAttachment(saved.id, res.bytes, { url: res.finalUrl, title: "Full Text PDF", contentType: "application/pdf" });
+    const uploaded = await api.uploadAttachment(saved.id, res.bytes, { url: res.finalUrl, title: "Full Text PDF", contentType: "application/pdf", replace: !!opts.replace });
     saved.id = uploaded.item_id || saved.id;
     await removePending(previousId);
     if (saved.id !== previousId) await removePending(saved.id);
-    progress.set(upId, { state: "done", label: "PDF attached" });
+    if (!opts.replace) progress.set(upId, { state: "done", label: "PDF attached" });
+    else if (uploaded.same) progress.set(upId, { state: "skipped", label: "Same file as the one attached: nothing changed" });
+    else {
+      const kept = uploaded.kept || [];
+      progress.set(upId, {
+        state: "done",
+        label: "PDF replaced",
+        detail: kept.length ? "The previous PDF is kept as well: it has your annotations. Remove it in ReviewHunter if you no longer need it." : "",
+      });
+    }
     return true;
   } catch (e) {
     progress.set(upId, { state: "error", label: "PDF upload failed", detail: e.message });
@@ -199,7 +208,18 @@ export async function runSave(req, onProgress) {
 
     if (req.attachPdf) {
       if (!s.needs_pdf) {
-        progress.set("pdf", { state: "skipped", label: "A file is already attached" });
+        // The page may give access to a better copy (publisher version through the user's institution,
+        // instead of a preprint): the popup shows a small "replace" button on this step.
+        const candidates = [...new Set([...(item._pdfCandidates || []), s.pdf_url].filter(Boolean))];
+        progress.set("pdf", {
+          state: "skipped",
+          label: "A file is already attached",
+          action: candidates.length ? {
+            kind: "replacePdf",
+            title: "Replace it with the PDF from this page",
+            request: { itemId: s.id, title: s.title, candidates, tabId: req.tabId, doi: item.doi || "", pageUrl: det.url || "" },
+          } : null,
+        });
       } else {
         const candidates = [...new Set([...(item._pdfCandidates || []), s.pdf_url].filter(Boolean))];
         await attachPdfTo(progress, "pdf", s, candidates, {
@@ -370,6 +390,36 @@ async function saveMultiple(req, progress, common) {
       : { state: "skipped", label: "No PDF links for these items" });
   }
   return { ok: results.length > 0, itemIds: results.map((r) => r.saved.id), message: `${results.length} saved` };
+}
+
+/**
+ * Replace the PDF of an item with the one this page gives access to (the "replace" button of the
+ * "A file is already attached" step). Only the page's own links are tried, with the user's session:
+ * the point is a better copy than the one attached, so the shadow libraries are not used.
+ *
+ * @param {{itemId: number, title: string, candidates: string[], tabId?: ?number, doi?: string, pageUrl?: string}} req
+ * @param {(steps: Step[]) => void} onProgress  Progress callback (steps "pdf" and "pdf-upload").
+ * @returns {Promise<{ok: boolean, itemIds: number[], message: string}>}
+ */
+export async function runReplacePdf(req, onProgress) {
+  const progress = new Progress(onProgress);
+  const settings = await getSettings();
+  try {
+    const saved = { id: req.itemId, title: req.title };
+    const ok = await attachPdfTo(progress, "pdf", saved, req.candidates || [], {
+      tabId: req.tabId,
+      allowBackgroundTab: !!settings.useBackgroundTab,
+      doi: req.doi,
+      pageUrl: req.pageUrl,
+      rememberFailure: false,
+      shadow: false,
+      replace: true,
+    });
+    return { ok, itemIds: [saved.id], message: ok ? "PDF replaced" : "PDF not replaced" };
+  } catch (e) {
+    progress.set("pdf", { state: "error", label: "Replacing failed", detail: e.message });
+    return { ok: false, itemIds: [req.itemId], message: e.message };
+  }
 }
 
 /**

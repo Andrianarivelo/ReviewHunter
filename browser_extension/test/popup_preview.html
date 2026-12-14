@@ -14,10 +14,11 @@
   <!--
     Visual preview of the real popup (src/popup/popup.html + popup.js) with a mocked chrome.* API.
     Usage: test/popup_preview.html?s=single,multi,pdf,offline,starting,progress  (served by test/serve.py)
-    Extra scenarios: scihub-wall, saved-pdf, progress-watch
+    Extra scenarios: scihub-wall, saved-pdf, progress-watch, progress-replace (click the replace icon)
   -->
   <script type="module">
     import { detect, detectPdf } from "../src/extract/index.js";
+    import { BUILD } from "../src/build.js";   // the mocked background reports the same code version as the popup
 
     /** Build the detection for a scenario from the fixtures. */
     async function detectionFor(s) {
@@ -25,7 +26,7 @@
       const scihub = "https://sci-hub.fr/10.1177/0269881107082286";
       if (s === "scihub-wall") return detect(await load("scihub_challenge.html"), scihub);
       if (s === "saved-pdf" || s === "progress-watch") return detect(await load("scihub.html"), scihub);
-      if (s === "single" || s === "progress") return detect(await load("sciencedirect.html"), "https://www.sciencedirect.com/science/article/pii/S0376871617302533");
+      if (s === "single" || s === "progress" || s === "progress-replace") return detect(await load("sciencedirect.html"), "https://www.sciencedirect.com/science/article/pii/S0376871617302533");
       if (s === "multi") return detect(await load("scholar.html"), "https://scholar.google.com/scholar?q=hopfield");
       if (s === "pdf") return detectPdf("https://www.sciencedirect.com/science/article/pii/S0376871617302533/pdfft?md5=1&pid=1-s2.0-S0376871617302533-main.pdf");
       return { kind: "none", items: [] };
@@ -38,6 +39,7 @@
       const det = await detectionFor(s);
       const mock = {
         scenario: s,
+        build: BUILD,
         detection: det,
         collections: [
           { id: 1, name: "Neuroscience", parent_id: null, depth: 0, path: "Neuroscience", count: 42 },
@@ -56,7 +58,7 @@
           runtime: {
             sendMessage: async (msg) => {
               const down = M.scenario === "offline" || M.scenario === "starting";
-              if (msg.type === "status") return down ? { online: false, error: "not reachable" } : { online: true, info: { app: "ReviewHunter", version: "2.0.0", library: { items: 128 } } };
+              if (msg.type === "status") return down ? { online: false, error: "not reachable", build: M.build } : { online: true, build: M.build, info: { app: "ReviewHunter", version: "2.0.0", library: { items: 128 } } };
               // starting: the native helper is still starting ReviewHunter; offline: the helper is not registered yet.
               if (msg.type === "startApp") return M.scenario === "starting" ? new Promise(() => {}) : { online: false, missing: true, error: "Specified native messaging host not found." };
               if (msg.type === "detect") return M.detection;
@@ -66,7 +68,29 @@
             connect: () => {
               const listeners = [];
               const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
-                postMessage() {
+                postMessage(m) {
+                  if (m && m.type === "replacePdf") {             // the replace icon of "A file is already attached"
+                    setTimeout(() => listeners.forEach((f) => f({ type: "progress", steps: [{ id: "pdf", label: "Looking for the PDF", state: "running", detail: "pdf.sciencedirectassets.com/.../main.pdf" }] })), 100);
+                    setTimeout(() => {
+                      listeners.forEach((f) => f({ type: "progress", steps: [
+                        { id: "pdf", label: "PDF found via page", state: "done", detail: "2.3 MB from pdf.sciencedirectassets.com/.../main.pdf" },
+                        { id: "pdf-upload", label: "PDF replaced", state: "done", detail: "" }] }));
+                      listeners.forEach((f) => f({ type: "done", result: { ok: true, itemIds: [9], message: "PDF replaced" } }));
+                    }, 900);
+                    return;
+                  }
+                  if (M.scenario === "progress-replace") {
+                    const steps = [
+                      { id: "meta", label: "Already in library: updated folder, tags and note", state: "done", detail: M.detection.items[0].title },
+                      { id: "pdf", label: "A file is already attached", state: "skipped", detail: "",
+                        action: { kind: "replacePdf", title: "Replace it with the PDF from this page", request: { itemId: 9, candidates: ["https://example.org/a.pdf"] } } },
+                    ];
+                    setTimeout(() => {
+                      listeners.forEach((f) => f({ type: "progress", steps }));
+                      listeners.forEach((f) => f({ type: "done", result: { ok: true, itemIds: [9], message: "Updated existing item" } }));
+                    }, 200);
+                    return;
+                  }
                   const steps = [
                     { id: "meta", label: "Metadata saved", state: "done", detail: "Association of elevated ambient temperature with opioid overdose deaths" },
                     { id: "pdf", label: "PDF found via page", state: "done", detail: "1.4 MB from pdf.sciencedirectassets.com/.../main.pdf" },

@@ -206,6 +206,15 @@ main { padding: 12px 14px 4px; }
 .steps li.skipped .st-label { color: var(--text-2); font-weight: 500; }
 .steps li.running .st-icon { border: 2px solid var(--brand-soft); border-top-color: var(--brand); animation: spin 0.8s linear infinite; }
 .steps li.pending .st-icon { border: 2px solid var(--border); }
+.steps li.has-action { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; }
+.st-action {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-2);
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.st-action svg { width: 14px; height: 14px; }
+.st-action:hover:not(:disabled), .st-action:focus-visible { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); outline: none; }
+.st-action:disabled { opacity: 0.45; cursor: default; }
 .steps li.waiting { background: var(--warn-soft); }
 .steps li.waiting .st-icon { color: var(--warn-ink); }
 .steps li.waiting .st-detail { color: var(--warn-ink); }

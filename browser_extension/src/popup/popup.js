@@ -44,6 +44,7 @@ const state = {
   savedIds: [],
   creatingCollection: false,
   oldBackground: false,
+  steps: [],
 };
 
 // ------------------------------------------------------------------------------------------
@@ -851,6 +852,8 @@ async function finishSave(result, type) {
   $("progress-title").textContent = result.ok ? "Checking the library" : "Not saved";
   await showVerifiedResult(result, hadError, type);
   state.saving = false;
+  // Step actions (replace the PDF) were drawn disabled while saving: enable them now.
+  if (state.steps.some((s) => s.action)) renderSteps(state.steps);
   $("progress-actions").hidden = false;
   $("btn-open-app").hidden = !state.savedIds.length;
   $("btn-progress-file").hidden = !result.choosePdf;
@@ -935,19 +938,61 @@ function formatSize(n) {
 }
 
 /**
- * Render the progress checklist.
+ * Render the progress checklist. A step may carry an action (a small icon button on its right):
+ * today only "replacePdf", on "A file is already attached".
  *
- * @param {Array<{id: string, label: string, state: string, detail?: string}>} steps  Steps.
+ * @param {Array<{id: string, label: string, state: string, detail?: string, action?: ?object}>} steps  Steps.
  * @returns {void}
  */
 function renderSteps(steps) {
+  state.steps = steps;
   const ul = $("steps");
   ul.replaceChildren(...steps.map((s) => {
     const ic = s.state === "done" ? icon("i-check") : s.state === "error" ? icon("i-x") : s.state === "skipped" ? icon("i-minus") : s.state === "waiting" ? icon("i-alert") : "";
-    return h("li", { className: s.state },
+    const action = s.action && s.action.kind === "replacePdf"
+      ? h("button", { className: "st-action", type: "button", title: s.action.title, "aria-label": s.action.title,
+        disabled: state.saving, onclick: () => replacePdf(s) }, icon("i-swap"))
+      : null;
+    return h("li", { className: `${s.state}${action ? " has-action" : ""}` },
       h("span", { className: "st-icon" }, ic),
-      h("div", {}, h("div", { className: "st-label", textContent: s.label }), s.detail ? h("div", { className: "st-detail", textContent: s.detail }) : null));
+      h("div", {}, h("div", { className: "st-label", textContent: s.label }), s.detail ? h("div", { className: "st-detail", textContent: s.detail }) : null),
+      action);
   }));
+}
+
+/**
+ * Replace the attached PDF with the one this page gives access to. The replace steps take the place
+ * of the clicked step in the checklist; the result card is checked again with ReviewHunter afterwards.
+ *
+ * @param {{id: string, action: {request: object}}} step  The "A file is already attached" step.
+ * @returns {void}
+ */
+function replacePdf(step) {
+  if (state.saving) return;
+  state.saving = true;
+  const before = state.steps.filter((s) => s.id !== step.id);
+  const at = state.steps.findIndex((s) => s.id === step.id);
+  const merge = (incoming) => renderSteps([...before.slice(0, at), ...incoming, ...before.slice(at)]);
+  merge([{ ...step, action: null, state: "running", label: "Looking for the PDF on this page", detail: "" }]);
+  const port = chrome.runtime.connect({ name: "rh-save" });
+  let completed = false;
+  port.onMessage.addListener(async (msg) => {
+    if (msg.type === "progress") merge(msg.steps);
+    if (msg.type === "done") {
+      completed = true;
+      port.disconnect();
+      state.saving = false;
+      if (msg.result.ok) await showVerifiedResult({ ok: true, itemIds: state.savedIds }, false, "save");
+      renderSteps(state.steps);
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    if (!completed) {
+      state.saving = false;
+      merge([{ ...step, state: "error", label: "Connection to the extension was lost", detail: "" }]);
+    }
+  });
+  port.postMessage({ type: "replacePdf", request: step.action.request });
 }
 
 // ------------------------------------------------------------------------------------------

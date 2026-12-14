@@ -203,3 +203,38 @@ def test_folder_import_uses_identity_matching_and_preserves_original(library, sa
     assert lib.import_pdf_folder(sample_pdf.parent)["imported"] == 1
     assert live_ids() == [item["id"]] and len(catalog.list_attachments(item["id"])) == 1
     assert sample_pdf.read_bytes() == original
+
+
+def test_replace_swaps_the_pdf_and_keeps_annotated_copies(library, sample_pdf):
+    """Connector "replace with this page's PDF": the better copy becomes the reference's PDF."""
+    from doi_hunter_web import catalog, pdf_ingest
+    from doi_hunter_web.db import get_conn
+    item = catalog.create_item({"title": TITLE, "doi": DOI})
+    first = pdf_ingest.ingest_pdf(pdf_bytes("Preprint version"), "pre.pdf", item_id=item["id"])
+    old_path = Path(first["attachment"]["path"])
+    better = sample_pdf.read_bytes()
+
+    result = pdf_ingest.ingest_pdf(better, "pub.pdf", item_id=item["id"], replace=True)
+    pdfs = [a for a in catalog.list_attachments(item["id"]) if a["mime"] == "application/pdf"]
+    assert result["replaced"] == [first["attachment"]["id"]] and result["kept"] == [] and not result["same"]
+    assert len(pdfs) == 1 and Path(pdfs[0]["path"]).read_bytes() == better
+    assert not old_path.exists()                                   # managed file of the old copy removed
+    assert Path(catalog.get_item(item["id"])["file_path"]).read_bytes() == better
+    assert not Path(pdfs[0]["path"]).stem.endswith("(2)")          # the new copy takes the clean name
+
+    again = pdf_ingest.ingest_pdf(better, "pub.pdf", item_id=item["id"], replace=True)
+    assert again["same"] and again["replaced"] == []               # same bytes: nothing changes
+
+    get_conn().execute("INSERT INTO annotations (attachment_id, text) VALUES (?, 'my highlight')", (pdfs[0]["id"],))
+    third = pdf_ingest.ingest_pdf(pdf_bytes("Another copy"), "x.pdf", item_id=item["id"], replace=True)
+    assert third["replaced"] == [] and [k["id"] for k in third["kept"]] == [pdfs[0]["id"]]
+    assert Path(pdfs[0]["path"]).exists()                          # annotated copy never deleted
+
+
+def test_without_replace_a_second_pdf_is_added(library, sample_pdf):
+    from doi_hunter_web import catalog, pdf_ingest
+    item = catalog.create_item({"title": TITLE, "doi": DOI})
+    pdf_ingest.ingest_pdf(pdf_bytes("Preprint version"), "pre.pdf", item_id=item["id"])
+    result = pdf_ingest.ingest_pdf(sample_pdf.read_bytes(), "pub.pdf", item_id=item["id"])
+    assert result["replaced"] == [] and len([a for a in catalog.list_attachments(item["id"])
+                                             if a["mime"] == "application/pdf"]) == 2

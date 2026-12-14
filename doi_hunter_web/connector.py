@@ -327,7 +327,9 @@ def _schedule_open_access_fallback(request: Request, item_id: int, delay: float 
 
 @router.post("/attachment")
 async def attachment(request: Request, item_id: int, title: Optional[str] = None, url: Optional[str] = None,
-                     kind: str = "file", filename: Optional[str] = None) -> dict:
+                     kind: str = "file", filename: Optional[str] = None, replace: bool = False) -> dict:
+    """Attach a file sent by the connector. ``replace`` (PDF only): it takes the place of the item's
+    other PDFs, except annotated ones (pdf_ingest.ingest_pdf)."""
     item = catalog.get_item(item_id, full=False)
     if not item:
         raise HTTPException(404, "item not found")
@@ -353,7 +355,7 @@ async def attachment(request: Request, item_id: int, title: Optional[str] = None
         from .pdf_ingest import ingest_pdf
         try:
             result = await asyncio.to_thread(ingest_pdf, data, filename or "file.pdf",
-                                             item_id=item_id, source_url=url, title=title)
+                                             item_id=item_id, source_url=url, title=title, replace=replace)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         _publish(request, "item_changed", {"id": result["item_id"]})

@@ -25,7 +25,7 @@
 const chrome = globalThis.browser ?? globalThis.chrome;
 
 /** Version of this code. Change it together with "version" in manifest.json. */
-export const BUILD = "1.5.1";
+export const BUILD = "1.5.2";
 
 /** chrome.storage.local key: the reloads done to finish an update ({target, at, tries}). */
 const RELOAD_KEY = "updateReload";

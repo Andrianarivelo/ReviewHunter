@@ -212,6 +212,8 @@ export function uploadAttachment(itemId, bytes, meta = {}) {
   // Signed publisher URLs must remain byte-for-byte intact, including long tokens.
   if (meta.url) params.set("url", meta.url);
   if (meta.filename) params.set("filename", meta.filename);
+  // replace: the PDF takes the place of the item's other PDFs (annotated ones are kept). ReviewHunter 2.13.2+.
+  if (meta.replace) params.set("replace", "true");
   return request(`/connector/attachment?${params}`, {
     body: bytes,
     headers: { "Content-Type": meta.contentType || "application/pdf" },

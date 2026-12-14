@@ -159,12 +159,17 @@ def extract_abstract(text: str) -> str:
 def ingest_pdf(data: bytes, filename: str = "file.pdf", *, item_id: int | None = None,
                hints: dict | None = None, source_url: str | None = None,
                collections: list[int] | None = None, tags: list[str] | None = None,
-               notes: list[str] | None = None, title: str | None = None) -> dict:
+               notes: list[str] | None = None, title: str | None = None, replace: bool = False) -> dict:
     """Validate, identify, match, enrich, and attach a PDF; return its canonical item ID.
 
     The identification happens before any new item is written. Unknown metadata remains
     partial, and explicit attachment targets are preserved unless a verified placeholder
     belongs to an existing reference. Temporary extraction files are always removed.
+
+    ``replace`` (only with ``item_id``): the new PDF takes the place of the reference's other PDFs
+    (the connector's "replace with this page's PDF", for a better copy than the one attached). A
+    previous PDF that carries the user's annotations is never deleted: it stays, and is reported in
+    ``kept``. The others are removed (their file too, when it is in the managed papers folder).
     """
     if not data or data[:5] != b"%PDF-":
         raise ValueError("The response is not a PDF (it may be a login or error page)")
@@ -209,8 +214,19 @@ def ingest_pdf(data: bytes, filename: str = "file.pdf", *, item_id: int | None =
             merged_from = target["id"]
         att = next((a for a in catalog.list_attachments(canonical_id)
                     if a.get("exists") and a.get("mime") == "application/pdf" and Path(a["path"]).read_bytes() == data), None)
+        same = att is not None
         if not att:
             att = catalog.store_file_bytes(canonical_id, data, "file.pdf", title=title, url=source_url)
+        replaced, kept = [], []
+        if replace and target and not same:
+            for old in catalog.list_attachments(canonical_id):
+                if old["id"] == att["id"] or old.get("mime") != "application/pdf" or old.get("kind") == "link":
+                    continue
+                if old.get("annotation_count"):
+                    kept.append({"id": old["id"], "title": old.get("title"), "annotations": old["annotation_count"]})
+                    continue
+                catalog.delete_attachment(old["id"], delete_file=True)
+                replaced.append(old["id"])
         get_conn().execute("UPDATE items SET status='downloaded', error_msg=NULL WHERE id=?", (canonical_id,))
         catalog.rename_files_from_metadata(canonical_id)
         att = catalog.get_attachment(att["id"])
@@ -223,7 +239,7 @@ def ingest_pdf(data: bytes, filename: str = "file.pdf", *, item_id: int | None =
     return {"ok": True, "item_id": canonical_id, "title": final["title"], "existing": reused,
             "attachment": att, "metadata_status": "verified" if source else "partial",
             "source": source or "PDF embedded metadata / existing library", "warnings": warnings,
-            "merged_from": merged_from}
+            "merged_from": merged_from, "same": same, "replaced": replaced, "kept": kept}
 
 
 def reconcile_existing(item_id: int, payload: dict, source: str) -> dict:
