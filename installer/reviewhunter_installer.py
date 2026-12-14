@@ -51,6 +51,7 @@ COPY_EXCLUDE = {".git", ".venv", "venv", "secret", "build", "dist", "downloads",
 COPY_EXCLUDE_SUFFIXES = (".egg-info", ".pyc", ".log", ".pem")
 # Program sub-folders replaced on upgrade (so files deleted upstream do not linger). .venv is kept.
 BUNDLED_RUNTIME_DIR = "python"     # <install dir>/python: the private Python shipped by ReviewHunter-Setup.exe
+BUNDLED_LINK_NAME = "reviewhunter_bundled.pth"   # in .venv site-packages: adds the bundled Python's packages
 MIN_FREE_GB_BUNDLED = 0.5          # the setup program already copied everything: only a small margin is needed
 CODE_DIRS = ("doi_hunter_web", "doi_hunter", "browser_extension", "word_addin", "scripts", "tools", "installer")
 
@@ -171,7 +172,8 @@ def bundled_python(target: Path) -> Path:
 def venv_uses_bundled_runtime(target: Path) -> bool:
     """True when ``<install dir>/.venv`` was made from the bundled Python of THIS folder.
 
-    Such an environment only holds launchers and what the person added later (semantic clustering):
+    Such an environment only holds launchers, the link to the bundled packages (``BUNDLED_LINK_NAME``)
+    and what the person added later (semantic clustering):
     it is kept on upgrade. Any other one (made by the older installer from a Python elsewhere on the
     computer) is replaced, otherwise the shortcuts would keep starting the old interpreter.
     """
@@ -182,7 +184,21 @@ def venv_uses_bundled_runtime(target: Path) -> bool:
     values = {k.strip().lower(): v.strip() for k, _, v in (line.partition("=") for line in cfg.splitlines())}
     home = values.get("home", "")
     same_home = os.path.normcase(os.path.abspath(home)) == os.path.normcase(str(bundled_python(target).parent.resolve()))
-    return bool(home) and same_home and values.get("include-system-site-packages", "").lower() == "true"
+    return bool(home) and same_home and bundled_link_file(target).is_file()
+
+
+def bundled_link_file(target: Path) -> Path:
+    """``.pth`` file through which the environment sees the packages of the bundled Python."""
+    site_packages = (target / ".venv" / "Lib" / "site-packages") if IS_WINDOWS else \
+        next(iter(sorted((target / ".venv" / "lib").glob("python3*/site-packages"))),
+             target / ".venv" / "lib" / "site-packages")
+    return site_packages / BUNDLED_LINK_NAME
+
+
+# One line run by Python's ``site`` module at every start of the environment. The path is computed from
+# the environment's own location, so the install folder can be moved or restored from a backup.
+BUNDLED_LINK_TEXT = ("import os, site, sys; site.addsitedir(os.path.join(sys.prefix, os.pardir, "
+                     + repr(BUNDLED_RUNTIME_DIR) + ", 'Lib', 'site-packages'))\n")
 
 
 def console_python() -> str:
@@ -475,8 +491,10 @@ class Installer:
         starts ``<install dir>/.venv/Scripts/python(w).exe``: keeping that one address means an install
         made by the setup program and one made by the older installer behave the same. A virtual
         environment stores the absolute path of its Python, so it cannot be shipped: it is created here,
-        on the person's computer, and it sees the packages of the bundled Python
-        (``--system-site-packages``). Packages added later (semantic clustering) go into ``.venv``.
+        on the person's computer. It sees the packages of the bundled Python through one ``.pth`` line
+        and nothing else: not the packages of another Python on the computer, and not the per-user
+        ``pip install --user`` folder (which ``--system-site-packages`` would put in front of ours).
+        Packages added later (semantic clustering) go into ``.venv`` and take precedence.
         """
         target = self.o.target
         base = bundled_python(target)
@@ -488,10 +506,12 @@ class Installer:
             if (target / ".venv").exists():
                 raise InstallError(f"{target / '.venv'} is in use. Close ReviewHunter and run the setup again.")
         self.sub_progress(0.3, "Linking the bundled Python")
-        self.run_cmd([str(base), "-m", "venv", "--without-pip", "--system-site-packages", str(target / ".venv")],
-                     timeout=300)
+        self.run_cmd([str(base), "-m", "venv", "--without-pip", str(target / ".venv")], timeout=300)
         if not venv_python(target).exists():
             raise InstallError("The Python environment could not be created from the bundled Python.")
+        link = bundled_link_file(target)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.write_text(BUNDLED_LINK_TEXT, encoding="utf-8")
         return "bundled Python" + (" (your added packages are kept)" if kept else "")
 
     def install_dependencies(self) -> str:

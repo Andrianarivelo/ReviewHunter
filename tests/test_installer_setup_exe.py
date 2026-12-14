@@ -22,13 +22,17 @@ def _load_build():
     return module
 
 
-def _fake_install(tmp_path: Path, home: str, system_site: bool) -> Path:
-    """An install folder with a bundled Python and a .venv whose pyvenv.cfg has the given values."""
+def _fake_install(tmp_path: Path, home: str, linked: bool) -> Path:
+    """An install folder with a bundled Python and a .venv: its Python (home) and whether it has the link file."""
     (tmp_path / "python").mkdir()
     (tmp_path / "python" / "python.exe").write_bytes(b"")
     (tmp_path / ".venv").mkdir()
     (tmp_path / ".venv" / "pyvenv.cfg").write_text(
-        f"home = {home}\ninclude-system-site-packages = {'true' if system_site else 'false'}\nversion = 3.12.0\n")
+        f"home = {home}\ninclude-system-site-packages = false\nversion = 3.12.0\n")
+    if linked:
+        site_packages = tmp_path / ".venv" / "Lib" / "site-packages"
+        site_packages.mkdir(parents=True)
+        (site_packages / setup.BUNDLED_LINK_NAME).write_text(setup.BUNDLED_LINK_TEXT)
     return tmp_path
 
 
@@ -38,13 +42,13 @@ def test_environment_made_from_the_bundled_python_is_recognised(tmp_path, monkey
     assert setup.venv_uses_bundled_runtime(target)
 
 
-@pytest.mark.parametrize("home, system_site", [
+@pytest.mark.parametrize("home, linked", [
     (r"C:\Users\someone\AppData\Roaming\uv\python\cpython-3.12", True),    # Python elsewhere: old installer
-    (None, False),                                                         # right Python, but isolated
+    (None, False),                                                         # right Python, link file missing
 ])
-def test_environment_of_the_older_installer_is_replaced(tmp_path, monkeypatch, home, system_site):
+def test_environment_of_the_older_installer_is_replaced(tmp_path, monkeypatch, home, linked):
     monkeypatch.setattr(setup, "IS_WINDOWS", True)
-    target = _fake_install(tmp_path, home or str(tmp_path / "python"), system_site)
+    target = _fake_install(tmp_path, home or str(tmp_path / "python"), linked)
     assert not setup.venv_uses_bundled_runtime(target)
 
 
@@ -117,3 +121,12 @@ def test_setup_script_matches_the_installer_and_the_build():
     for folder in setup.CODE_DIRS:                                   # replaced as a whole on upgrade
         assert rf'Name: "{{app}}\{folder}"' in iss
     assert r'Name: "{app}\.venv"' not in iss                         # kept: it may hold the person's added packages
+
+
+def test_link_line_is_relative_to_the_environment_and_leaves_the_user_site_out():
+    """The environment must stay isolated: only the bundled packages are added, by a relocatable path."""
+    line = setup.BUNDLED_LINK_TEXT
+    assert line.startswith("import ") and line.count("\n") == 1        # the form Python's site module executes
+    assert "sys.prefix" in line and repr(setup.BUNDLED_RUNTIME_DIR) in line and ":" not in line
+    source = (ROOT / "installer" / "reviewhunter_installer.py").read_text(encoding="utf-8")
+    assert '"--system-site-packages"' not in source

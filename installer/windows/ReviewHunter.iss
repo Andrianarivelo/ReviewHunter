@@ -116,7 +116,7 @@ Source: "stop_app.ps1"; Flags: dontcopy
 Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-m doi_hunter_web.launcher"; WorkingDir: "{app}"; \
     Description: "{cm:RunApp}"; Flags: nowait postinstall skipifsilent; Check: FinishSucceeded
 Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-m doi_hunter_web.integrations {code:DefaultBrowser}"; WorkingDir: "{app}"; \
-    Description: "{cm:RunConnector}"; Flags: nowait postinstall skipifsilent; Check: FinishSucceeded
+    Description: "{cm:RunConnector}"; Flags: nowait postinstall skipifsilent; Check: CanAddConnector
 
 [UninstallRun]
 ; Stops the app and removes what lives outside the folder: shortcuts, browser launcher, reviewhunter:// links.
@@ -143,21 +143,47 @@ begin
   Result := FinishOk;
 end;
 
-{ Name understood by "python -m doi_hunter_web.integrations": the person's default browser.
-  Edge is on every Windows computer, so it is the fallback. }
+{ Same places as find_browser() in doi_hunter_web\integrations.py. }
+function BrowserInstalled(Name: String): Boolean;
+var
+  Rel: String;
+begin
+  if Name = 'chrome' then Rel := 'Google\Chrome\Application\chrome.exe'
+  else if Name = 'edge' then Rel := 'Microsoft\Edge\Application\msedge.exe'
+  else if Name = 'brave' then Rel := 'BraveSoftware\Brave-Browser\Application\brave.exe'
+  else Rel := 'Mozilla Firefox\firefox.exe';
+  Result := FileExists(ExpandConstant('{commonpf64}\') + Rel) or FileExists(ExpandConstant('{commonpf32}\') + Rel)
+            or FileExists(ExpandConstant('{localappdata}\') + Rel);
+end;
+
+{ Name understood by "python -m doi_hunter_web.integrations": the person's default browser when the
+  connector supports it, otherwise the first supported browser found. Empty when there is none. }
 function DefaultBrowser(Param: String): String;
 var
   ProgId: String;
 begin
-  Result := 'edge';
+  Result := '';
   if RegQueryStringValue(HKEY_CURRENT_USER,
        'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice', 'ProgId', ProgId) then
   begin
     ProgId := Lowercase(ProgId);
     if Pos('chrome', ProgId) = 1 then Result := 'chrome'
     else if Pos('firefox', ProgId) = 1 then Result := 'firefox'
-    else if Pos('brave', ProgId) = 1 then Result := 'brave';
+    else if Pos('brave', ProgId) = 1 then Result := 'brave'
+    else if Pos('msedge', ProgId) = 1 then Result := 'edge';
   end;
+  if (Result <> '') and BrowserInstalled(Result) then exit;
+  if BrowserInstalled('chrome') then Result := 'chrome'
+  else if BrowserInstalled('edge') then Result := 'edge'
+  else if BrowserInstalled('firefox') then Result := 'firefox'
+  else if BrowserInstalled('brave') then Result := 'brave'
+  else Result := '';
+end;
+
+{ The connector entry of the last page is shown only when the install succeeded and a browser exists. }
+function CanAddConnector: Boolean;
+begin
+  Result := FinishOk and (DefaultBrowser('') <> '');
 end;
 
 { Before any file is copied: stop a ReviewHunter that runs from this folder (upgrade or repair). }
