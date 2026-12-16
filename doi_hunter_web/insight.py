@@ -1,6 +1,6 @@
-"""Insight maps over a set of papers: concepts, words, goals and methodology.
+"""Insights over a set of papers: concepts, words, goals and methodology.
 
-All four maps take the same *scope* (whole library, a collection union with its subcollections, an
+All four text analyses take the same *scope* (whole library, a collection union with its subcollections, an
 author, a tag) and read the text ReviewHunter already holds for each item: title, abstract, tags,
 keywords / subjects, and the full text of indexed PDFs (``fulltext_fts``).
 
@@ -30,8 +30,6 @@ from collections import Counter, defaultdict
 from itertools import combinations
 from typing import Iterable, Optional
 
-from . import catalog
-from .db import get_conn
 from .method_taxonomy import METHODS, REPORTING_CHECKS, STAGE_ORDER, STAGES
 
 log = logging.getLogger("doihunter.insight")
@@ -96,6 +94,8 @@ class ScopedItems(list):
 def _scope_predicate(collection_id: Optional[int], author: Optional[str], tag: Optional[str],
                      include_sub: bool, collection_ids: Optional[list[int]]) -> tuple[str, list]:
     """Build one parameterized predicate for both selected papers and their true complement."""
+    from . import catalog
+
     selected = selected_collection_ids(collection_id, collection_ids)
     conditions = ["i.deleted_at IS NULL"]
     parameters: list = []
@@ -122,6 +122,9 @@ def _scope_predicate(collection_id: Optional[int], author: Optional[str], tag: O
 def scope_items(collection_id: Optional[int] = None, author: Optional[str] = None, tag: Optional[str] = None,
                 include_sub: bool = True, *, collection_ids: Optional[list[int]] = None) -> list[dict]:
     """Return the collection union intersected with author/tag filters, capped after deduplication."""
+    from . import catalog
+    from .db import get_conn
+
     predicate, parameters = _scope_predicate(collection_id, author, tag, include_sub, collection_ids)
     # EXISTS deduplicates before the global limit, rather than capping each collection independently.
     rows = get_conn().execute("SELECT i.* FROM items i WHERE " + predicate +
@@ -135,6 +138,9 @@ def scope_items(collection_id: Optional[int] = None, author: Optional[str] = Non
 def _comparison_items(collection_id: Optional[int], author: Optional[str], tag: Optional[str],
                       include_sub: bool, collection_ids: Optional[list[int]]) -> ScopedItems:
     """Exclude the complete selected scope before capping comparison papers, including unanalysed members."""
+    from . import catalog
+    from .db import get_conn
+
     predicate, parameters = _scope_predicate(collection_id, author, tag, include_sub, collection_ids)
     rows = get_conn().execute("SELECT i.* FROM items i WHERE i.deleted_at IS NULL AND i.id NOT IN "
                               "(SELECT i.id FROM items i WHERE " + predicate + ") "
@@ -145,6 +151,8 @@ def _comparison_items(collection_id: Optional[int], author: Optional[str], tag: 
 def scope_label(collection_id: Optional[int], author: Optional[str], tag: Optional[str], *,
                 collection_ids: Optional[list[int]] = None) -> str:
     """Name every selected collection and the intersecting metadata filters."""
+    from . import catalog
+
     parts = []
     selected = selected_collection_ids(collection_id, collection_ids)
     if selected:
@@ -159,6 +167,8 @@ def scope_label(collection_id: Optional[int], author: Optional[str], tag: Option
 
 def fulltext_of(item_id: int, max_chars: Optional[int] = None) -> str:
     """Read indexed text, with an optional bounded prefix for introduction/aim analysis."""
+    from .db import get_conn
+
     selection = "substr(content, 1, ?)" if max_chars else "content"
     parameters = (max_chars, item_id) if max_chars else (item_id,)
     rows = get_conn().execute(f"SELECT {selection} FROM fulltext_fts WHERE item_id=? ORDER BY attachment_id", parameters)
@@ -248,11 +258,42 @@ def _item_brief(it: dict) -> dict:
             "authors": it.get("authors") or [], "journal": it.get("journal") or it.get("publisher") or ""}
 
 
+def profile(collection_id=None, author=None, tag=None, include_sub=True, collection_ids=None) -> dict:
+    """Only fields needed for publication, author, journal and keyword breakdowns."""
+    items = scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
+    return {
+        "scope": {"label": scope_label(collection_id, author, tag, collection_ids=collection_ids),
+                  "items": len(items), "collection_ids": selected_collection_ids(collection_id, collection_ids)},
+        "limits": {"scope_capped": items.capped, "max_items": MAX_ITEMS},
+        "papers": [{**_item_brief(it), "keywords": [*_json_list(it.get("keywords")),
+                                                    *_json_list(it.get("subjects")), *it["tag_names"]]}
+                   for it in items],
+    }
+
+
+class PaperSet:
+    """A preselected, in-memory scope for clients without a database (the Pages worker)."""
+
+    def __init__(self, papers: list[dict], comparison: list[dict], label: str):
+        self.items = self._prepare(papers)
+        self.comparison = self._prepare(comparison)
+        self.label = label
+
+    @staticmethod
+    def _prepare(papers: list[dict]) -> ScopedItems:
+        # Even a record with no PDF should never try to open a local database.
+        return ScopedItems([{**p, "fulltext": p.get("fulltext") or ""} for p in papers[:MAX_ITEMS]],
+                           capped=len(papers) > MAX_ITEMS)
+
+
 def _texts(items: list[dict], with_fulltext: bool, max_fulltext_chars: Optional[int] = None) -> dict[int, dict]:
     """Per item: title, abstract, tags, terms, fulltext, sections."""
     out = {}
     for it in items:
-        ft = fulltext_of(it["id"], max_fulltext_chars) if with_fulltext else ""
+        ft = ""
+        if with_fulltext:
+            ft = (it["fulltext"][:max_fulltext_chars] if "fulltext" in it
+                  else fulltext_of(it["id"], max_fulltext_chars))
         out[it["id"]] = {
             "title": it.get("title") or "",
             "abstract": it.get("abstract") or "",
@@ -321,11 +362,11 @@ def _term_evidence(iid: int, term: str, text: dict, *, normalized: bool = False,
 
 def concepts(collection_id: Optional[int] = None, author: Optional[str] = None, tag: Optional[str] = None,
              limit: int = MAX_CONCEPT_NODES, focus: Optional[str] = None, include_sub: bool = True,
-             collection_ids: Optional[list[int]] = None) -> dict:
+             collection_ids: Optional[list[int]] = None, *, records: Optional[PaperSet] = None) -> dict:
     """Concept co-occurrence graph with evidence and descriptive scope analytics."""
     from .concept_analysis import analyse
 
-    items = scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
+    items = records.items if records else scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
     texts = _texts(items, with_fulltext=False)
     limit = max(10, min(limit, 160))
 
@@ -451,7 +492,7 @@ def concepts(collection_id: Optional[int] = None, author: Optional[str] = None, 
                         displayed_edges=len(edge_payload), scope_capped=getattr(items, "capped", False))
     unique = [label_by_key[k] for k, c in counts.items() if c == 1 and k in curated][:20]
     return {
-        "scope": {"label": scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": len(items), "collection_id": collection_id,
+        "scope": {"label": records.label if records else scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": len(items), "collection_id": collection_id,
                   "collection_ids": selected_collection_ids(collection_id, collection_ids),
                   "author": author, "tag": tag, "focus": focus or "", "include_sub": include_sub},
         "nodes": nodes, "edges": edge_payload, "clusters": cluster_payload, "total_terms": len(counts),
@@ -467,11 +508,11 @@ def concepts(collection_id: Optional[int] = None, author: Optional[str] = None, 
 
 def words(collection_id: Optional[int] = None, author: Optional[str] = None, tag: Optional[str] = None,
           source: str = "abstract", limit: int = MAX_WORDS, include_sub: bool = True,
-          collection_ids: Optional[list[int]] = None) -> dict:
+          collection_ids: Optional[list[int]] = None, *, records: Optional[PaperSet] = None) -> dict:
     """Map source terms with lexical themes and separate frequent, rare and local-outlier lists."""
     from .word_concepts import categories, classify_term, semantics, term_flags
 
-    items = scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
+    items = records.items if records else scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
     use_full = source == "fulltext"
     texts = _texts(items, with_fulltext=use_full)
     limit = max(20, min(limit, 400))
@@ -495,9 +536,9 @@ def words(collection_id: Optional[int] = None, author: Optional[str] = None, tag
     rest_word_items: Counter = Counter()
     others = []
     comparison_capped = False
-    subset = bool(selected_collection_ids(collection_id, collection_ids) or author or tag)
+    subset = bool(records.comparison) if records else bool(selected_collection_ids(collection_id, collection_ids) or author or tag)
     if subset:
-        others = _comparison_items(collection_id, author, tag, include_sub, collection_ids)
+        others = records.comparison if records else _comparison_items(collection_id, author, tag, include_sub, collection_ids)
         comparison_capped = others.capped
         texts.update(_texts(others, with_fulltext=use_full))
         for o in others:
@@ -536,7 +577,7 @@ def words(collection_id: Optional[int] = None, author: Optional[str] = None, tag
                     **classify_term(w), **flags[w]}
     briefs = {it["id"]: _item_brief(it) for it in items}
     return {
-        "scope": {"label": scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": len(items), "collection_id": collection_id,
+        "scope": {"label": records.label if records else scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": len(items), "collection_id": collection_id,
                   "collection_ids": selected_collection_ids(collection_id, collection_ids),
                   "author": author, "tag": tag, "source": "fulltext" if use_full else "abstract", "include_sub": include_sub,
                   "comparison_available": comparison_available, "comparison_items": len(others),
@@ -570,12 +611,12 @@ def _goal_type(sentence: str) -> str:
 
 
 def goals(collection_id: Optional[int] = None, author: Optional[str] = None, tag: Optional[str] = None,
-          include_sub: bool = True, collection_ids: Optional[list[int]] = None) -> dict:
+          include_sub: bool = True, collection_ids: Optional[list[int]] = None, *, records: Optional[PaperSet] = None) -> dict:
     """Represent every paper's research focus, with optional source-backed relationships."""
     from .goal_extraction import extract_goal
     from .result_extraction import MAX_FINDINGS, compare_findings, extract_findings, related_outcomes
 
-    items = scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
+    items = records.items if records else scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
     texts = _texts(items, with_fulltext=True, max_fulltext_chars=GOAL_TEXT_CHARS)
     papers = []
     factors: dict[str, dict] = {}
@@ -619,7 +660,7 @@ def goals(collection_id: Optional[int] = None, author: Optional[str] = None, tag
                       key=lambda node: (-node["count"], node["label"]))
 
     return {
-        "scope": {"label": scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": len(items),
+        "scope": {"label": records.label if records else scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": len(items),
                   "collection_id": collection_id, "collection_ids": selected_collection_ids(collection_id, collection_ids),
                   "author": author, "tag": tag, "include_sub": include_sub},
         "papers": papers, "factors": nodes(factors), "outcomes": nodes(outcomes),
@@ -756,9 +797,9 @@ def _reporting(text: str) -> list[dict]:
 
 
 def methods(collection_id: Optional[int] = None, author: Optional[str] = None, tag: Optional[str] = None,
-            include_sub: bool = True, collection_ids: Optional[list[int]] = None) -> dict:
+            include_sub: bool = True, collection_ids: Optional[list[int]] = None, *, records: Optional[PaperSet] = None) -> dict:
     """Methodology map: per-paper pipelines with evidence, reporting checks, matrix and gaps for the scope."""
-    items = scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
+    items = records.items if records else scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
     texts = _texts(items, with_fulltext=True)
     papers = []
     method_items: dict[str, list[int]] = defaultdict(list)
@@ -825,7 +866,7 @@ def methods(collection_id: Optional[int] = None, author: Optional[str] = None, t
         if rare:
             gaps.append("Detected in one paper only: " + ", ".join(m["label"] for m in rare[:8]) + ".")
     return {
-        "scope": {"label": scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": n,
+        "scope": {"label": records.label if records else scope_label(collection_id, author, tag, collection_ids=collection_ids), "items": n,
                   "collection_id": collection_id, "collection_ids": selected_collection_ids(collection_id, collection_ids),
                   "author": author, "tag": tag, "include_sub": include_sub},
         "stages": [{"id": sid, "label": slabel, "items": len(stage_items.get(sid, ()))} for sid, slabel in STAGES],

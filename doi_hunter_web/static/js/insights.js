@@ -1,9 +1,9 @@
-/* Insight maps. Local, deterministic SVG layouts with verifiable evidence and portable exports. */
+/* Insights. Local, deterministic SVG layouts with verifiable evidence and portable exports. */
 (() => {
   'use strict';
   // Layout and visual parameters. No network libraries or build step are required.
   const WIDTH = 1000, HEIGHT = 440, TICKS = 300, PAGE_SIZE = 18;
-  const COLORS = ['#087d93', '#7650bd', '#a75e08', '#07815f', '#ba416e', '#476cbd', '#8a702e'];
+  const COLORS = ['#197767', '#b95d2b', '#6072ad', '#94711a', '#a04d74', '#267d96', '#7963aa'];
   const DARK_COLORS = ['#51c6dc', '#b49aef', '#edb45d', '#5acead', '#e78caa', '#91aaf0', '#d9c385'];
   // Concept colours stay fixed across scopes. Gold and pink are reserved for rarity and outliers.
   const WORD_COLORS = {
@@ -17,7 +17,7 @@
   const METHOD_GROUPS = { drugs: 'Drugs & compounds', interventions: 'Interventions',
     signals: 'Recorded signals', techniques_tools: 'Techniques & tools' };
   const STAGES = ['subjects', 'design', 'manipulation', 'measurement', 'analysis'];
-  const KINDS = { concepts: 'Concepts', words: 'Words', goals: 'Goals', methods: 'Methodology' };
+  const KINDS = { overview: 'Overview', timeline: 'Timeline', authors: 'Authors', journals: 'Journals', concepts: 'Concepts', words: 'Words', goals: 'Goals', methods: 'Methodology' };
   const TYPES = { test: 'Test hypothesis', effect: 'Measure effect', mechanism: 'Mechanism', compare: 'Compare', develop: 'Develop method', review: 'Review', describe: 'Describe', unknown: 'No aim detected' };
   const GOAL_PAGE_SIZE = 12;
   const GOAL_COLORS = { test: 1, effect: 0, mechanism: 3, compare: 2, develop: 5, review: 4, describe: 6, unknown: 5 };
@@ -37,6 +37,7 @@
     const context = document.createElement('canvas').getContext('2d');
     context.font = `${weight} ${size}px Arial`;
     const lines = [];
+    width *= .94;
     let line = '';
     for (const word of String(value || '').split(/\s+/)) {
       const candidate = line ? line + ' ' + word : word;
@@ -166,7 +167,9 @@
 
   window.insightsPart = function insightsPart() {
     return {
-      insight: { kind: 'concepts', loading: false, data: {}, scope: 'all', includeSub: true, source: 'abstract',
+      insightIcon: ReviewProfile.icon,
+      isProfile() { return ReviewProfile.kinds.includes(this.insight.kind); },
+      insight: { profileHTML: '', leftConcept: '', rightConcept: '', plot: 'line', profileQuery: '', wordQuery: '', aimOnly: false, methodId: '', kind: 'concepts', loading: false, data: {}, scope: 'all', includeSub: true, source: 'abstract',
         collectionIds: [], collectionDraft: [], collectionQuery: '', collectionPicker: false,
         goalView: 'atlas', goalKind: '', goalTheme: '', goalQuery: '', goalPage: 0,
         resultDirection: '', resultMode: 'all', conceptView: 'network', conceptCount: 24, conceptSingles: false, conceptBroad: false, conceptEdges: [],
@@ -174,11 +177,12 @@
         svg: '', height: HEIGHT, width: WIDTH, actions: [], nodes: [], page: 0, error: '', request: 0, zoom: 1 },
       insightKinds: Object.entries(KINDS).map(([id, label]) => ({ id, label })),
       insightTitle() { return KINDS[this.insight.kind]; },
-      insightDescription() { return ({ concepts: 'Themes that connect your literature', words: 'The language of this body of work', goals: 'Research questions, shared themes and evidence across every paper', methods: 'How the science was done, with evidence for every step' })[this.insight.kind]; },
+      insightDescription() { return ({ overview: 'An overview of your research library', timeline: 'When was the research published?',
+          authors: 'Contributors and recurring collaborations', journals: 'Where the papers in your library appear', concepts: 'Themes that connect your literature', words: 'The language of this body of work', goals: 'Research questions, shared themes and evidence across every paper', methods: 'How the science was done, with evidence for every step' })[this.insight.kind]; },
       insightWords() {
         const state = this.insight;
         const pool = state.wordPool === 'rare' ? state.data.rare_words : state.wordPool === 'unusual' ? state.data.outlier_words : state.data.words;
-        return (pool || []).filter(word => (!state.wordConcept || word.concept_id === state.wordConcept) &&
+        return (pool || []).filter(word => word.word.toLowerCase().includes(state.wordQuery.trim().toLowerCase()) && (!state.wordConcept || word.concept_id === state.wordConcept) &&
           (state.terms === 'phrases' ? word.bigram : state.terms === 'words' ? !word.bigram : true));
       },
       wordColour,
@@ -217,13 +221,14 @@
       /** Plain-language orientation without inventing research conclusions from co-occurrence. */
       insightSummary() {
         const data = this.insight.data, total = data.scope?.items || 0;
+        if (this.isProfile()) return [];
         if (this.insight.kind === 'concepts') {
           const leading = [...(data.nodes || [])].sort((a, b) => b.count - a.count)[0];
           return [{ value: data.nodes?.length || 0, label: 'concepts retained' }, { value: data.clusters?.length || 0, label: data.clusters?.length === 1 ? 'theme' : 'themes' },
             { value: leading ? `${leading.count}/${total}` : '0', label: leading ? `papers share “${leading.label}”` : 'papers linked' }];
         }
         if (this.insight.kind === 'words') {
-          const terms = this.insightWords(), leading = terms[0];
+          const terms = this.insightWords(), leading = terms.sort((a,b) => this.insight.metric === 'distinct' ? b.distinct-a.distinct : b.count-a.count)[0];
           return [{ value: terms.length, label: this.insightWordPoolLabel() }, { value: this.insight.source === 'abstract' ? 'Abstracts' : 'Full text', label: 'text source' },
             { value: leading?.count || 0, label: leading ? `occurrence${leading.count === 1 ? '' : 's'} of “${leading.word}”` : 'occurrences' }];
         }
@@ -237,14 +242,9 @@
       scrollInsightReporting() { document.querySelector('.insight-diagnostics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
       insightChartStyle() {
         const state = this.insight;
-        if (state.kind === 'concepts') return `width:${state.zoom * 100}%;min-width:${state.width}px;height:auto;`;
-        if (state.kind === 'goals' && state.goalView === 'atlas') return `width:100%;min-width:${state.selected ? 580 : 850}px;`;
-        const fitted = state.kind === 'concepts' || state.kind === 'words' && state.view === 'cloud';
-        if (fitted) {
-          const zoom = state.kind === 'concepts' ? state.zoom : 1;
-          if (state.nodes.length > 45) return `width:${zoom * 100}%;min-width:1000px;height:auto;`;
-          return `width:${zoom * 100}%;min-width:850px;height:calc(clamp(320px, 100vh - 370px, 500px) * ${zoom});`;
-        }
+        if (state.kind === 'concepts') return `width:${state.zoom * 100}%;min-width:${state.conceptView === 'matrix' ? state.width : 760}px;height:auto;`;
+        if (state.kind === 'goals' && state.goalView === 'atlas') return `width:100%;min-width:${state.width === 420 ? 340 : state.selected ? 580 : 850}px;`;
+        if (state.kind === 'words' && state.view === 'cloud') return 'width:100%;min-width:590px;height:auto;';
         return `width:100%;min-width:${state.kind === 'methods' ? state.width : 850}px;`;
       },
       insightScopeOptions() {
@@ -300,7 +300,7 @@
           this.insight.includeSub = this.includeSub !== false;
         }
         this.virtual = 'graph'; this.clearItem(); this.closeContextMenu();
-        this.insight.kind = kind; this.insight.focus = explicit?.focus || ''; this.insight.cluster = null;
+        this.insight.kind = kind; this.insight.data = {}; this.insight.svg = ''; this.insight.profileHTML = ''; this.insight.focus = explicit?.focus || ''; this.insight.cluster = null;
         return this.loadInsight();
       },
       // Public compatibility routes used by existing collection/author context menus.
@@ -318,18 +318,27 @@
         if (s.scope === 'collections') params.collection_ids = s.collectionIds;
         if (type === 'author') params.author = value;
         if (type === 'tag') params.tag = value;
+        s.profileQuery = ''; s.wordQuery = ''; s.wordConcept = ''; s.methodId = '';
+        s.goalKind = ''; s.goalTheme = ''; s.goalQuery = ''; s.aimOnly = false; s.resultDirection = '';
         s.loading = true; s.error = ''; s.selected = null; s.page = 0; s.goalPage = 0; s.cluster = null;
         try {
-          const data = await api.get('/api/insight/' + s.kind, params);
+          const data = await api.get('/api/insight/' + (this.isProfile() ? 'profile' : s.kind), params);
           if (s.request !== request) return;
           s.data = data;
+          if (s.kind === 'concepts') {
+            if (!this.visibleConcepts().length) s.conceptSingles = true;
+            const choices = this.visibleConcepts();
+            s.leftConcept = choices[0]?.id || '';
+            s.rightConcept = choices[1]?.id || '';
+          }
+          document.querySelector('.insight-view')?.scrollTo({top:0, behavior:'instant'});
           if (s.kind === 'words' && !data.scope?.comparison_available) {
             s.metric = 'count';
             if (s.wordPool === 'unusual') s.wordPool = 'frequent';
           }
           s.nodes = data.nodes || [];
           this.renderInsight();
-        } catch (e) { if (s.request === request) { s.error = e.message || 'Could not load this map'; s.data = {}; s.svg = ''; } }
+        } catch (e) { if (s.request === request) { s.error = e.message || 'Could not load this insight'; s.data = {}; s.svg = ''; } }
         finally { if (s.request === request) s.loading = false; }
       },
       insightLimits() {
@@ -350,7 +359,25 @@
         return notes.join(' · ');
       },
       insightHasData() { const d = this.insight.data; return !!(d.nodes?.length || d.words?.length || d.rare_words?.length || d.papers?.length); },
-      insightPageCount() { return Math.max(1, Math.ceil((this.insight.data.papers || []).length / PAGE_SIZE)); },
+      methodPapers() {
+        const { data, methodId } = this.insight;
+        return (data.papers || []).filter(p => !methodId || p.detected?.some(m => m.id === methodId));
+      },
+      filterMethod(id) {
+        this.insight.methodId = this.insight.methodId === id ? '' : id;
+        this.insight.page = 0; this.renderInsight();
+      },
+      profileClick(event) {
+        const el = event.target.closest('[data-index],[data-go],[data-plot],[data-delta]');
+        if (!el) return;
+        const { go, plot, delta } = el.dataset;
+        if (go) return this.openInsight(go);
+        if (plot) this.insight.plot = plot;
+        else if (delta) this.insight.page += Number(delta);
+        else return this.insightActivate(event);
+        this.renderInsight();
+      },
+      insightPageCount() { return Math.max(1, Math.ceil(this.methodPapers().length / PAGE_SIZE)); },
       insightPage(delta) { this.insight.page = Math.max(0, Math.min(this.insightPageCount() - 1, this.insight.page + delta)); this.renderInsight(); },
       insightAction(detail) { const index = this.insight.actions.length; this.insight.actions.push(detail); return `data-index="${index}" tabindex="0" role="button"`; },
       insightActivate(event) {
@@ -380,7 +407,7 @@
       /** Keep every scoped paper eligible, including clearly labelled title-only focuses. */
       goalFilteredPapers() {
         const state = this.insight, query = state.goalQuery.trim().toLowerCase();
-        return (state.data.papers || []).filter(paper => (!state.goalKind || paper.goal_type === state.goalKind) &&
+        return (state.data.papers || []).filter(paper => (!state.aimOnly || paper.aims?.length || paper.focus_status === 'explicit_aim') && (!state.goalKind || paper.goal_type === state.goalKind) &&
           (!state.goalTheme || (paper.themes || []).some(theme => theme.id === state.goalTheme)) &&
           (!query || [paper.title, paper.focus, ...(paper.aims || []).map(aim => aim.sentence), ...(paper.findings || []).map(finding => finding.evidence)].join(' ').toLowerCase().includes(query)) &&
           (state.goalView !== 'outcomes' || !state.resultDirection || (paper.findings || []).some(finding => finding.direction === state.resultDirection)));
@@ -397,7 +424,7 @@
       goalPageCount() { return Math.max(1, Math.ceil(this.goalFilteredPapers().length / GOAL_PAGE_SIZE)); },
       filterGoals() { this.insight.goalPage = 0; this.renderInsight(); },
       goalPage(delta) { this.insight.goalPage = Math.max(0, Math.min(this.goalPageCount() - 1, this.insight.goalPage + delta)); this.renderInsight(); },
-      clearGoalFilters() { this.insight.goalKind = ''; this.insight.goalTheme = ''; this.insight.goalQuery = ''; this.insight.resultDirection = ''; this.filterGoals(); },
+      clearGoalFilters() { this.insight.aimOnly = false; this.insight.goalKind = ''; this.insight.goalTheme = ''; this.insight.goalQuery = ''; this.insight.resultDirection = ''; this.filterGoals(); },
       directionLabel(direction) { const [symbol, label] = window.InsightAnalysisViews.direction(direction); return symbol + ' ' + label; },
       directionColour(direction) { return color(window.InsightAnalysisViews.direction(direction)[2]); },
       findingContext(context) {
@@ -446,7 +473,14 @@
       /** Construct the active map once; Alpine does not rerun expensive layouts on hover. */
       renderInsight() {
         const s = this.insight; s.actions = []; s.height = HEIGHT; s.width = WIDTH;
-        if (s.kind === 'words' && s.wordPool === 'rare') s.metric = 'count';
+        if (this.isProfile()) {
+          s.profileHTML = ReviewProfile.render(Alpine.raw(s), detail => this.insightAction({
+            label: detail.label, items: detail.items,
+            description: paperCount(detail.items.length) + ' in the selected scope.',
+          }));
+          return;
+        }
+        if (s.kind === 'words' && (s.wordPool === 'rare' || s.view === 'reach')) s.metric = 'count';
         if (s.kind === 'concepts') s.svg = this.conceptSVG();
         if (s.kind === 'words') s.svg = this.wordSVG();
         if (s.kind === 'goals') s.svg = this.goalSVG();
@@ -454,6 +488,7 @@
       },
       conceptSVG() {
         const state = this.insight, nodes = this.visibleConcepts();
+        if (state.conceptView === 'compare') return this.compareConcepts(nodes);
         // Memberships are complete even when the API caps its visual edge list.
         const memberships = new Map(nodes.map(node => [node.id, new Set((node.items || []).map(paper => paper.id))]));
         const edges = [];
@@ -475,13 +510,48 @@
         state.height = rendered.height; state.width = rendered.width;
         return rendered.svg;
       },
+      /** Partition actual memberships, including connections omitted by the network. */
+      compareConcepts(nodes) {
+        const s = this.insight;
+        const left = nodes.find(n => n.id===s.leftConcept) || nodes[0];
+        const right = nodes.find(n => n.id===s.rightConcept && n!==left) || nodes.find(n=>n!==left);
+        s.height = 270;
+        if (!right) return text(25,60,'Select a broader scope or include single-paper concepts to compare two terms.',15);
+        s.leftConcept = left.id; s.rightConcept = right.id;
+        const a = new Set(left.items.map(p=>p.id)), b = new Set(right.items.map(p=>p.id));
+        const shared = left.items.filter(p=>b.has(p.id));
+        const total = a.size + b.size - shared.length;
+        const groups = [
+          { label: left.label + ' only', items:left.items.filter(p=>!b.has(p.id)) },
+          { label: 'Both concepts', items:shared },
+          { label: right.label + ' only', items:right.items.filter(p=>!a.has(p.id)) }
+        ];
+        let x=20, result = text(20,30,'SHARE OF PAPERS WITH EITHER CONCEPT',13,'letter-spacing="1"') +
+          text(980,30,paperCount(total),14,'text-anchor="end"');
+        const lines=groups.map(g=>wrapText(g.label,274,16,600));
+        s.height = 235 + Math.max(...lines.map(row=>row.length))*20;
+        groups.forEach((g,i)=>{
+          const ids = new Set(g.items.map(p=>p.id)), share=g.items.length/total;
+          const tint=color([0,2,1][i]), width=960*share, leftX=20+i*324;
+          const detail = { ...g, evidence:[...left.evidence,...right.evidence].filter(e=>ids.has(e.id)),
+            description:`${paperCount(g.items.length)} out of ${total} with either “${left.label}” or “${right.label}”.${i===1?' This share is the Jaccard overlap.':''}` };
+          result += `<g class="insight-node" ${this.insightAction(detail)}>${title(detail.description)}
+            <rect x="${x}" y="51" width="${width}" height="38" fill="${tint}"/>
+            <rect x="${leftX}" y="114" rx="12" width="310" height="${s.height-131}" class="insight-svg-card"/>` +
+            text(leftX+18,158,g.items.length,32,`fill="${tint}" font-weight="600"`) +
+            text(leftX+290,155,(share*100).toFixed(1)+'%',16,'text-anchor="end"') +
+            textLines(leftX+18,190,lines[i],16,20,'font-weight="600"') + '</g>';
+          x+=width;
+        });
+        return result;
+      },
       visibleConcepts() {
         const state = this.insight;
         return (state.data.nodes || []).filter(node => (state.cluster === null || node.cluster === state.cluster) &&
           (state.conceptBroad || !node.broad_metadata) && (state.conceptSingles || node.count > 1 || state.data.scope?.items === 1))
           .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, Number(state.conceptCount));
       },
-      conceptDetail(node) { return { label: node.label, items: node.items || [], evidence: node.evidence || [], related: node.related || [], count: node.count,
+      conceptDetail(node) { return { concept: true, label: node.label, items: node.items || [], evidence: node.evidence || [], related: node.related || [], count: node.count,
         description: `${Math.round((node.prevalence || 0) * 100)}% of scoped papers contain this concept. ${node.broad_metadata ? 'Broad indexing metadata.' : 'Presence in title, abstract or curated metadata.'}` }; },
       conceptEdgeDetail(edge) {
         const nodes = this.insight.data.nodes || [], a = nodes.find(node => node.id === edge.source), b = nodes.find(node => node.id === edge.target);
@@ -506,6 +576,24 @@
           items: (word.items || []).map(id => state.data.items?.[id]).filter(Boolean), evidence: word.evidence || [] });
         if (!words.length) return text(35, 100, state.wordPool === 'unusual'
           ? 'No terms meet the comparison criteria in this view.' : 'No matching terms. Try another concept, source or term group.', 16);
+        if (state.view === 'reach') {
+          const sorted = words.sort((a,b)=>b.n_items-a.n_items || b.count-a.count).slice(0,50);
+          const total = Math.max(1,state.data.scope.items);
+          let y=66, rows=text(20,32,'TERM',12) + text(345,32,'SHARE OF ALL SCOPED PAPERS',12) +
+            text(804,32,'PAPERS',12) + text(926,32,'USES',12);
+          for (const word of sorted) {
+            const lines=wrapText(word.word,298,15), tint=wordColour(word);
+            const share = word.n_items/total;
+            rows+=`<g class="insight-node" ${this.insightAction(detail(word))}>${title(this.wordDescription(word))}
+              <rect x="345" y="${y-14}" width="375" height="16" rx="4" fill="currentColor" opacity=".055"/>
+              <rect x="345" y="${y-14}" width="${share*375}" height="16" rx="4" fill="${tint}"/>` +
+              textLines(20,y,lines,15,18) + text(733,y,Math.round(share*100)+'%',13) +
+              text(804,y,word.n_items+' / '+total,14) + text(926,y,word.count,14)+'</g>';
+            y+=Math.max(41,lines.length*18+18);
+          }
+          state.height=y;
+          return rows;
+        }
         if (state.view === 'bars') {
           const distinct = state.metric === 'distinct';
           const sorted = [...words].sort((a, b) => distinct ? b.distinct - a.distinct : b.count - a.count).slice(0, 50);
@@ -550,10 +638,12 @@
           return rendered.svg;
         }
         if (this.insight.goalView === 'connections') return this.goalRelationsSVG();
-        const width = this.insight.selected ? 600 : 1000;
+        const narrow = matchMedia('(max-width: 760px)').matches;
+        const width = narrow ? 420 : this.insight.selected ? 600 : 1000;
         const visible = this.goalVisiblePapers();
+
         const rendered = window.InsightGoalViews.atlas(visible, {
-          width, columns: this.insight.selected || visible.length === 1 ? 1 : 2, text, textLines, wrapText, esc,
+          width, columns: narrow || this.insight.selected || visible.length === 1 ? 1 : 2, text, textLines, wrapText, esc,
           color: kind => this.goalColour(kind), goalType: kind => this.goalType(kind),
           detail: paper => this.goalPaperDetail(paper), action: value => this.insightAction(value),
           direction: value => this.directionLabel(value), directionColor: value => this.directionColour(value),
@@ -602,7 +692,7 @@
             const unique = [...new Map(evidence.map(entry => [entry.id + ':' + entry.sentence, entry])).values()];
             const lines = wrapText(node.label, 242, 14, 500);
             const y = yPositions.get(node.id), boxHeight = Math.max(65, lines.length * 17 + 32);
-            svg += `<g class="insight-node" ${this.insightAction({ label: node.label, items: papers, evidence: unique })}>${title(node.label)}` +
+            svg += `<g class="insight-node" ${this.insightAction({ concept: true, label: node.label, items: papers, evidence: unique })}>${title(node.label)}` +
               `<rect x="${x - 5}" y="${y - boxHeight / 2}" width="265" height="${boxHeight}" rx="9" class="insight-svg-card"/>` +
               textLines(x + 9, y - boxHeight / 2 + 23, lines, 14, 17, 'font-weight="500"') +
               text(x + 9, y + boxHeight / 2 - 10, paperCount(node.count), 12, 'opacity=".8"') + '</g>';
@@ -615,7 +705,7 @@
       /** Keep scientific method names intact; wrap labels and size each paper row to its content. */
       pipelineSVG() {
         const state = this.insight;
-        const papers = (state.data.papers || []).slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
+        const papers = this.methodPapers().slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
         const left = 235, column = 157, chipWidth = 147;
         state.width = 1035;
         let y = 65;
@@ -677,7 +767,7 @@
       /** Matrix headers retain their complete method name; source confidence uses explicit symbols. */
       matrixSVG() {
         const state = this.insight, methods = state.data.matrix || [];
-        const papers = (state.data.papers || []).slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
+        const papers = this.methodPapers().slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
         const cell = 37, left = 265;
         const context = document.createElement('canvas').getContext('2d');
         context.font = '12.5px Arial';
@@ -724,6 +814,7 @@
       inspectGoalPaper(paper) { this.insight.selected = this.goalPaperDetail(paper); this.clearItem(); this.$nextTick(() => this.renderInsight()); },
       insightCSV() {
         const d = this.insight.data, kind = this.insight.kind;
+        if (this.isProfile()) return ReviewProfile.csv(this.insight);
         if (kind === 'goals' && this.insight.goalView === 'outcomes') return [
           ['paper_id', 'paper_title', 'factor', 'outcome', 'direction', 'source', 'evidence', 'drugs', 'species', 'conditions'],
           ...(d.papers || []).flatMap(paper => (paper.findings?.length ? paper.findings : [null]).map(finding =>

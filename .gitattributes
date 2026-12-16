@@ -7,6 +7,7 @@
 # Kept in the repository but left out of `git archive` (the release zip)
 downloads/            export-ignore
 build/                export-ignore
+pages/                 export-ignore
 doi_hunter.egg-info/  export-ignore
 benchmarks/results/   export-ignore
 .github/              export-ignore

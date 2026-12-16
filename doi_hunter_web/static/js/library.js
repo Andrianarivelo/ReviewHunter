@@ -616,7 +616,7 @@ window.libraryPart = function libraryPart() {
           { label: 'Import Publications Here...', action: () => this.openImport(t.id) },
           { label: 'New Subcollection...', action: () => this.newCollection(t.id) },
           { label: 'Rename Collection...', action: () => this.renameCollection(t) },
-          { label: 'Concept Map', action: () => this.openGraph({ collection_id: t.id, label: t.name }) },
+          { label: 'Insights · Concepts', action: () => this.openGraph({ collection_id: t.id, label: t.name }) },
           sep,
           { label: 'Export Collection...', action: () => this.openExport({ collection_id: t.id, label: t.name }) },
           { label: 'Create Bibliography from Collection...', action: () => this.openBibliography({ collection_id: t.id, label: t.name }) },
@@ -643,12 +643,12 @@ window.libraryPart = function libraryPart() {
         ];
         case 'author': return [
           { label: 'Show Items', action: () => this.selectAuthor(t.name) },
-          { label: 'Concept Map', action: () => this.openGraph({ author: t.name }) },
+          { label: 'Insights · Concepts', action: () => this.openGraph({ author: t.name }) },
           { label: 'Search Catalogue Online', action: () => { this.selectVirtual('discover'); this.searchKind = 'author'; this.modalQuery = t.name; this.runSearch(true); } },
         ];
         case 'subject': return [
           { label: 'Show Items', action: () => this.selectSubject(t.name) },
-          { label: 'Concept Map', action: () => this.openGraph({ subject: t.name, focus: t.name }) },
+          { label: 'Insights · Concepts', action: () => this.openGraph({ subject: t.name, focus: t.name }) },
           { label: 'Search Online', action: () => { this.selectVirtual('discover'); this.searchKind = 'article'; this.modalQuery = t.name; this.runSearch(true); } },
         ];
         case 'result': return [

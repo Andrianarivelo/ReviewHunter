@@ -11,6 +11,14 @@ collect papers and books, find legal PDFs, organise them in nested collections a
 PDFs, write notes, and cite in Word or LaTeX with 10,000+ citation styles. Everything runs on your computer
 (SQLite + your files); Google Drive is optional for storage and backups.
 
+### [Open ReviewHunter in your browser](https://andrianarivelo.com/ReviewHunter/)
+
+Explore **Insights** on a sample of 173 open-access papers, or choose **Add papers** to start a
+personal library. The GitHub Pages edition runs in your browser and works offline after the initial
+download. No installation or running desktop server is required. Papers stay in this browser profile.
+Use **Library settings → Export JSON** to back up your references and notes. Save original PDFs separately.
+The browser and desktop libraries are independent. [Browser features, limits and build instructions](https://github.com/Andrianarivelo/ReviewHunter/tree/main/pages).
+
 ### Never blocked by a busy port; new collections while saving (2.13)
 
 **Another program on port 8765?** ReviewHunter no longer refuses to start. It leaves that program alone
@@ -199,12 +207,24 @@ and [the PDF identity benchmark](benchmarks/results/H_pdf_identity_notes.md).
 | Security | The local server rejects cross-site writes and DNS rebinding; only the app and browser extensions can modify the library |
 | Impact factor | A free, OpenAlex-based journal impact metric next to the Publication column (sortable, filterable), with a per-journal search dialog and a manual override for a real Journal Impact Factor when you have one |
 
-### Insight maps (v2.6)
+### Insights
 
-Open **Concepts**, **Words**, **Goals**, or **Methodology** in the sidebar. Opening a map from a
-collection inherits that collection; **Select collections** combines any checked collections, with
-optional subcollections. Overlapping papers are counted once. The selection carries across all four
-maps. The scope bar also supports authors, tags, and the whole library. Concepts combines readable
+Open **Overview** for the publication timeline, keyword network, leading authors and top journals.
+Click a chart point, keyword or row to inspect the papers behind it.
+
+- **Timeline** shows papers per period, including gaps and a separate count of undated papers.
+- **Authors** identifies frequent contributors and repeated co-author pairs. Names are matched by spelling.
+- **Journals** shows how many papers appear in the three leading sources and which journals appear once.
+- **Concepts → Compare two** separates papers mentioning one concept, both, or the other.
+- **Words → Paper reach** distinguishes repeated uses from the number of papers using a term.
+- **Goals** can isolate explicit aims and filter by question type using a distribution bar.
+- **Methodology** lets you select a detected method to review the matching papers and source sentences.
+
+Opening Insights from a collection inherits that collection. **Select collections** combines any
+checked collections, including optional subcollections on desktop. Overlapping papers are counted
+once. The selection carries across views. The scope bar also supports authors, tags, and the whole library.
+
+Concepts combines readable
 full-label cards and an overlap matrix with prevalence, shared-paper overlap and unusual concept
 combinations. Broad indexing terms and single-paper concepts can be included explicitly. The sparse
 network keeps two strong connections per concept; the matrix reconstructs every overlap from paper
@@ -251,7 +271,7 @@ ICSS now has its own assay chip. Specific design cues capture temperature-condit
 dose groups, randomised condition order and repeated treatment sessions. Random order does not
 imply random allocation. [Source-text audit](docs/design-detail-audit.md) records the reported cases.
 
-**Export** saves the displayed map as PNG or its data as CSV/JSON. The methodology CSV contains every
+**Export** saves scoped data as CSV or JSON. The four text analyses also support PNG export. The methodology CSV contains every
 analysed paper and method (1 = detected, 0 = not detected); JSON retains evidence and reporting details.
 Pipelines and heatmaps paginate long scopes; PNG exports the displayed page with reporting checks.
 Scopes are capped at 2,000 papers, and goal extraction scans up to 60,000 indexed characters per paper.

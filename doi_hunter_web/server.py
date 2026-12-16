@@ -384,17 +384,18 @@ async def api_insight(kind: str, collection_id: Optional[int] = None, author: Op
                       tag: Optional[str] = None, source: str = "abstract", limit: int = 80,
                       focus: Optional[str] = None, include_sub: bool = True,
                       collection_ids: Annotated[Optional[list[int]], Query()] = None) -> dict:
-    """Insight maps over a scope: concepts | words | goals | methods (see insight.py)."""
+    """Insights over a scope: profile | concepts | words | goals | methods (see insight.py)."""
     from . import insight
 
     fns = {
+        "profile": lambda: insight.profile(collection_id, author, tag, include_sub, collection_ids),
         "concepts": lambda: insight.concepts(collection_id, author, tag, limit=limit, focus=focus, include_sub=include_sub, collection_ids=collection_ids),
         "words": lambda: insight.words(collection_id, author, tag, source=source, limit=max(limit, 100), include_sub=include_sub, collection_ids=collection_ids),
         "goals": lambda: insight.goals(collection_id, author, tag, include_sub=include_sub, collection_ids=collection_ids),
         "methods": lambda: insight.methods(collection_id, author, tag, include_sub=include_sub, collection_ids=collection_ids),
     }
     if kind not in fns:
-        raise HTTPException(404, "unknown insight map")
+        raise HTTPException(404, "unknown insight")
     try:
         return await asyncio.get_running_loop().run_in_executor(None, fns[kind])
     except ValueError as exc:

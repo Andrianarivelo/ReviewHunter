@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en" x-data="reviewApp()" :class="{dark}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ReviewHunter · Research library</title>
+  <link rel="icon" href="./logo.svg">
+  <link rel="stylesheet" href="./insights.css">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./pages.css">
+  <script defer src="./profile.js"></script>
+  <script defer src="./analysis_views.js"></script>
+  <script defer src="./goal_views.js"></script>
+  <script defer src="./insights.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./alpine.min.js"></script>
+</head>
+<body @keydown.escape.window="if(!modal){menu=false; modeMenu=false; closeInsightEvidence()}"
+      @keydown.window="if(($event.ctrlKey || $event.metaKey) && $event.key.toLowerCase()==='k' && !modal){$event.preventDefault(); $refs.search.focus()}">
+  <div class="boot" x-show="!ready">Opening ReviewHunter…</div>
+  <div class="shell" x-cloak x-show="ready" :class="{'menu-open':menu}">
+    <button class="scrim" x-show="menu" aria-label="Close menu" @click="menu=false"></button>
+    <aside class="nav">
+      <button class="brand" @click="openInsight('overview')"><img src="./logo.svg" alt="" width="34" height="34">ReviewHunter</button>
+      <div class="mode" @click.outside="modeMenu=false">
+        <button class="mode-trigger" @click="modeMenu=!modeMenu" :aria-expanded="modeMenu">
+          <icon name="library-big"></icon><span x-text="libraryName"></span><icon name="chevrons-up-down"></icon>
+        </button>
+        <div class="mode-menu" x-show="modeMenu">
+          <button @click="switchMode()"><span x-text="demo?'My library':'Sample library'"></span><icon name="arrow-right"></icon></button>
+          <p x-text="demo?'Your saved papers stay in this browser.':'Explore open papers on sleep and memory.'"></p>
+        </div>
+      </div>
+      <nav>
+        <button @click="navigate('all')" :class="{active:virtual==='all'}"><icon name="files"></icon>All papers <small x-text="items.length"></small></button>
+        <button @click="navigate('starred')" x-show="!demo" :class="{active:virtual==='starred'}"><icon name="star"></icon>Starred</button>
+        <h2>Insights</h2>
+        <template x-for="entry in insightKinds" :key="entry.id">
+          <button @click="openInsight(entry.id)" :class="{active:virtual==='graph' && insight.kind===entry.id}" :aria-current="virtual==='graph' && insight.kind===entry.id ? 'page' : null">
+            <span class="rh-symbol" x-html="insightIcon(entry.id)"></span><span x-text="entry.label"></span>
+          </button>
+        </template>
+        <h2 x-show="collections.length">Collections</h2>
+        <template x-for="(c,i) in collections" :key="c.name">
+          <button @click="navigate('collection',c.id)" :class="{active:virtual==='collection' && selectedCollectionId===c.id}">
+            <i :style="'background:'+['#e5af6d','#86bcb5','#acafe4','#e28b70'][i%4]"></i>
+            <span x-text="c.name" :title="c.name"></span><small x-text="c.count"></small>
+          </button>
+        </template>
+      </nav>
+      <div class="nav-end"><button class="mobile-theme" @click="theme"><icon name="moon"></icon><span x-text="dark?'Light mode':'Dark mode'"></span></button><button @click="show('about')"><icon name="settings-2"></icon>Library settings</button></div>
+    </aside>
+    <div class="stage">
+      <header class="top">
+        <button class="hamburger" aria-label="Open menu" @click="menu=true"><icon name="menu"></icon></button>
+        <label class="search"><icon name="search"></icon><input x-ref="search" type="search" aria-label="Search papers" placeholder="Search papers, authors, keywords…" :value="query" @input="search($event.target.value)"><kbd>Ctrl K</kbd></label>
+        <span class="space"></span>
+        <button class="security" @click="show('about')"><icon name="shield-check"></icon><span>Local storage</span></button>
+        <button class="square" :aria-label="dark?'Light mode':'Dark mode'" @click="theme()"><span x-show="!dark"><icon name="moon"></icon></span><span x-show="dark"><icon name="sun"></icon></span></button>
+        <button class="primary" @click="add"><icon name="plus"></icon>Add papers</button>
+      </header>
+      <p class="alert" role="alert" x-show="localError" x-text="localError"></p>
+      <main>
+        <!-- workspace -->
+        <template x-if="virtual!=='graph'">
+          <section class="library-list">
+            <header><div><h1 x-text="pageName"></h1><p x-text="paperCount(filtered.length)"></p></div>
+              <select aria-label="Sort papers" x-model="order"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title A–Z</option></select>
+            </header>
+            <p class="callout" x-show="demo">Sample papers on sleep and memory from OpenAlex. Abstracts are reproduced from articles listed as CC BY. <button @click="switchMode()">Go to My library →</button></p>
+            <div class="nothing" x-show="!filtered.length">
+              <icon name="book-open"></icon>
+              <h2 x-text="query?'No matches':virtual==='starred'?'No starred papers yet':'Your library is ready'"></h2>
+              <button class="primary" @click="add">Add papers</button>
+            </div>
+            <template x-for="paper in filtered.slice(0,shown)" :key="paper.id">
+              <article>
+                <span class="paper-icon"><icon name="file-text"></icon></span>
+                <button class="row" @click="openItem(paper.id)">
+                  <b x-text="paper.title"></b><span x-text="formatAuthors(paper.authors)"></span>
+                  <small x-text="[paper.journal,paper.year].filter(Boolean).join(' · ')"></small>
+                </button>
+                <button x-show="!demo" class="square" aria-label="Star paper" :aria-pressed="paper.starred" @click="star(paper)"><icon name="star"></icon></button>
+                <button class="square" aria-label="Open paper" @click="openItem(paper.id)"><icon name="chevron-right"></icon></button>
+              </article>
+            </template>
+            <button x-show="filtered.length>shown" class="secondary more" @click="shown+=40">Show more</button>
+          </section>
+        </template>
+      </main>
+    </div>
+    <button class="scrim" x-show="insight.selected" aria-label="Dismiss evidence" @click="closeInsightEvidence()"></button>
+    <aside x-ref="rail" class="evidence" x-show="insight.selected" role="dialog" aria-label="Evidence explorer">
+      <!-- evidence -->
+    </aside>
+    <dialog x-ref="dialog" @cancel.prevent="hide" @click.self="hide" aria-labelledby="modal-heading">
+      <div class="dialog-body">
+        <button class="square close" aria-label="Close" @click="hide"><icon name="x"></icon></button>
+        <h2 tabindex="-1" id="modal-heading" x-text="({add:'Add papers',edit:'Edit paper',paper:'Paper details',remove:'Remove paper?',about:'Library settings'})[modal]"></h2>
+        <template x-if="modal==='about'"><div class="about">
+          <h3 x-text="libraryName"></h3>
+          <p>My library saves papers, notes and PDFs in this browser on this device. Clearing site data removes them. Other sites on the same origin can access this storage.</p>
+          <button class="primary" @click="hide(); switchMode()" x-text="demo?'Open My library':'Explore the sample library'"></button>
+          <h3>Export My library</h3>
+          <p>Download your references, notes and extracted text as JSON. Keep separate copies of your PDF files.</p>
+          <button class="secondary" :disabled="!personal.length" @click="exportLibrary">Export JSON (<span x-text="personal.length"></span>)</button>
+          <h3>About ReviewHunter</h3>
+          <p>Insights run locally. Only a DOI lookup sends a reference identifier to Crossref. The sample library uses <a href="https://openalex.org/" target="_blank" rel="noopener">OpenAlex</a> metadata and abstracts from articles marked <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY</a>. See each DOI for the original authors and license. Formatting has been simplified.</p>
+          <p>For Word, browser capture, Google Drive, PDF annotation or desktop library access, use the <a target="_blank" rel="noopener" href="https://github.com/Andrianarivelo/ReviewHunter">desktop app</a>.</p>
+        </div></template>
+        <template x-if="modal==='add' || modal==='edit'">
+          <form @submit.prevent="submit">
+            <p class="callout" x-show="demo">Papers you add go into My library, separate from the sample.</p>
+            <div class="tabset" x-show="modal==='add'">
+              <template x-for="t in ['file','doi','manual']"><button type="button" :aria-pressed="tab===t" @click="tab=t;warning=''" x-text="({file:'Import files',doi:'Find by DOI',manual:'Enter manually'})[t]"></button></template>
+            </div>
+            <template x-if="modal==='add' && tab==='file'">
+              <label class="drop" @dragover.prevent @drop.prevent="importFiles($event.dataTransfer.files)">
+                <icon name="upload-cloud"></icon><b>Choose files or drop them here</b>
+                <span>PDF, BibTeX, RIS, CSV with a title column, or JSON</span>
+                <input type="file" aria-label="Choose files" accept=".bib,.ris,.csv,.pdf,.json" multiple @change="importFiles($event.target.files)">
+              </label>
+            </template>
+            <template x-if="modal==='add' && tab==='doi'">
+              <label>DOI or DOI link<input x-model="identifier" placeholder="10.1038/…" required><small>Looks up this DOI on Crossref.</small></label>
+            </template>
+            <label x-show="modal==='add' && tab!=='manual'">Add to collection<input x-model="fileCollection" placeholder="Optional collection name"></label>
+            <template x-if="modal==='edit'||tab==='manual'">
+              <div>
+                <label>Title<input required x-model="form.title"></label>
+                <label>Authors<input x-model="form.authors" placeholder="Separate names with semicolons"></label>
+                <div class="twocol"><label>Year<input type="number" min="1" max="9999" x-model="form.year"></label><label>Journal<input x-model="form.journal"></label></div>
+                <label>DOI<input x-model="form.doi"></label>
+                <label>Collections<input x-model="form.collections" placeholder="Separate names with semicolons"></label>
+                <label>Keywords<input x-model="form.keywords" placeholder="Separate keywords with commas"></label>
+                <label>Abstract<textarea rows="4" x-model="form.abstract"></textarea></label>
+                <label>Notes<textarea rows="3" x-model="form.note"></textarea></label>
+              </div>
+            </template>
+            <button x-show="modal==='edit'||tab!=='file'" class="primary" type="submit" :disabled="busy" x-text="modal==='edit'?'Save changes':'Add to My library'"></button>
+          </form>
+        </template>
+        <template x-if="modal==='paper' && current">
+          <div class="about">
+            <h3 x-text="current.title"></h3><p x-text="formatAuthors(current.authors)"></p>
+            <b x-text="[current.journal,current.year].filter(Boolean).join(' · ')"></b>
+            <p><a x-show="current.doi" :href="'https://doi.org/'+encodeURI(current.doi||'')" target="_blank" rel="noopener" x-text="current.doi"></a> <span x-text="current.license"></span></p>
+            <div class="actions">
+              <button class="primary" x-show="demo" @click="fileCollection=''; operation(()=>saveBatch([normalizePaper(current)]))">Save to My library</button>
+              <button class="primary" x-show="!demo" @click="edit">Edit &amp; take notes</button>
+              <button x-show="current.pdf" class="secondary" @click="openPDF">Open PDF</button>
+              <button class="secondary" @click="copyCitation">Copy reference</button>
+              <button class="danger" x-show="!demo" @click="show('remove')">Remove</button>
+            </div>
+            <h3 x-show="current.note">Notes</h3><p x-text="current.note"></p>
+            <h3>Abstract</h3><p x-text="current.abstract||'No abstract available.'"></p>
+            <p x-show="current.pdf" x-text="current.fulltext?'PDF text indexed for Insights.':'No text detected. Scanned pages need OCR.'"></p>
+            <p x-text="current.keywords.join(' · ')"></p>
+          </div>
+        </template>
+        <div x-show="modal==='remove'"><p x-text="current?.title"></p><p>This also removes the attached PDF and notes.</p>
+          <div class="actions"><button class="secondary" @click="show('paper')">Cancel</button><button class="danger" @click="removePaper">Remove permanently</button></div>
+        </div>
+        <p x-show="busy" role="status">Saving papers…</p>
+        <p x-show="warning" role="alert" class="alert" x-text="warning"></p>
+      </div>
+    </dialog>
+    <div role="status" x-show="message" class="toast" x-text="message"></div>
+  </div>
+</body>
+</html>

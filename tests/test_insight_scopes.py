@@ -82,7 +82,7 @@ def test_unknown_collection_in_mixed_selection_fails_explicitly(scoped_library):
         insight.scope_items(collection_ids=[scoped_library["parent"], 99999])
 
 
-@pytest.mark.parametrize("kind", ["concepts", "words", "goals", "methods"])
+@pytest.mark.parametrize("kind", ["concepts", "words", "goals", "methods", "profile"])
 def test_every_map_preserves_union_and_legacy_scope(scoped_library, kind):
     from doi_hunter_web import insight
 
@@ -139,7 +139,7 @@ def insight_client(scoped_library):
     client.close()
 
 
-@pytest.mark.parametrize("kind", ["concepts", "words", "goals", "methods"])
+@pytest.mark.parametrize("kind", ["concepts", "words", "goals", "methods", "profile"])
 def test_http_repeated_collection_parameters(insight_client, scoped_library, kind):
     f = scoped_library
     response = insight_client.get(f"/api/insight/{kind}", params=[("collection_ids", f["parent"]),
@@ -162,3 +162,32 @@ def test_http_legacy_scalar_and_metadata_intersection(insight_client, scoped_lib
         ("collection_ids", f["sibling"]), ("author", "Alice"), ("tag", "focus")])
     assert response.status_code == 200
     assert response.json()["scope"]["items"] == 2
+
+
+def test_profile_omits_private_source_text(scoped_library):
+    from doi_hunter_web import insight
+
+    profile = insight.profile()
+    assert len(profile["papers"]) == 5
+    for paper in profile["papers"]:
+        assert set(paper) == {"id", "title", "authors", "year", "journal", "keywords"}
+
+
+def test_in_memory_scope_works_without_database(monkeypatch):
+    from doi_hunter_web import insight
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A browser analysis attempted to read the desktop library")
+
+    for name in ("scope_items", "_comparison_items", "scope_label", "fulltext_of"):
+        monkeypatch.setattr(insight, name, unexpected)
+    records = insight.PaperSet(
+        [{"id": "p1", "title": "Visual memory", "keywords": ["memory"],
+          "abstract": "We compared working memory and visual attention in human participants."}],
+        [{"id": "p2", "title": "Other", "abstract": "Novel auditory signals."}], "Test scope")
+    for operation in (insight.concepts, insight.words, insight.goals, insight.methods):
+        result = operation(records=records)
+        assert result["scope"]["items"] == 1
+        assert result["scope"]["label"] == "Test scope"
+    assert insight.words(records=records)["scope"]["comparison_available"]
+    assert insight.methods(records=records)["limits"]["no_fulltext"] == 1
