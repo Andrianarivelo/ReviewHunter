@@ -24,7 +24,7 @@
 .insight-header h1 { font-size: 29px; line-height: 1.12; margin: 4px 0 5px; letter-spacing: -.5px; }
 .insight-header p { color: var(--im-muted); font-size: 13px; }
 .insight-header .rail-label { font-size: 10px; letter-spacing: 1.3px; }
-.insight-export { position: relative; flex-shrink: 0; z-index: 8; }
+.insight-export { position: relative; flex-shrink: 0; z-index: 13; }
 .insight-export > button { padding: 8px 14px; font-size: 13px; }
 .insight-export-menu { position: absolute; top: 42px; right: 0; min-width: 190px; background: var(--im-panel); border: 1px solid var(--im-border); border-radius: 10px; padding: 5px; box-shadow: 0 8px 25px #0002; }
 .insight-export-menu button { display: block; width: 100%; text-align: left; padding: 10px; font-size: 13px; border-radius: 6px; }

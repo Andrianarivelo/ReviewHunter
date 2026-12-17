@@ -36,6 +36,59 @@ try {
   await page.locator('.rh-point').first().press('Enter');
   await page.locator('.graph-paper-link').first().waitFor();
   await button('Close evidence').click();
+  // Everything in these metadata views, including image exports, must work offline.
+  page.setDefaultTimeout(9000);
+  const open=name=>page.getByRole('navigation').getByRole('button',{name,exact:true}).click();
+  const switchTo=name=>page.locator('.rs-switch').getByRole('button',{name,exact:true}).click();
+  async function checkChart(selector,format) {
+    const point=page.locator('.rs-plot:visible '+selector).first();
+    await page.mouse.move(2,2);
+    await point.scrollIntoViewIfNeeded();
+    await point.focus();
+    await page.locator('.rs-tooltip').waitFor();
+    await point.press('Enter');
+    await page.locator('.graph-paper-link').first().waitFor();
+    await button('Close evidence').click();
+    await page.setViewportSize({width:390,height:844});
+    const plot=page.locator('.rs-plot:visible');
+    assert.equal(await plot.count(),1);
+    assert.ok(await plot.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+    assert.ok(await page.locator('.insight-view').evaluate(el=>el.clientWidth===el.scrollWidth));
+    await button('Export').click();
+    const [download]=await Promise.all([page.waitForEvent('download'),button(format).click()]);
+    const bytes=await readFile(await download.path());
+    if (format.startsWith('PNG')) {
+      assert.equal(bytes.toString('ascii',1,4),'PNG');
+      assert.equal(bytes.readUInt32BE(16),2160);
+    } else if (format.startsWith('CSV')) assert.match(bytes.toString(),/shared_papers.*lift/);
+    else assert.equal(JSON.parse(bytes).table[0][3],'cosine_similarity');
+    await page.setViewportSize({width:1280,height:800});
+  }
+  await open('Topic trends');
+  await switchTo('Share');
+  await switchTo('Title words');
+  await switchTo('Rising');
+  await checkChart('.rs-mark','PNG · current view');
+  await open('Research connections');
+  await switchTo('Authors');
+  await switchTo('Lift');
+  await checkChart('.rs-flow','CSV · scoped data');
+  await open('Similar papers');
+  const firstTitle=await page.locator('.rs-match-body strong').first().textContent();
+  await button('Use paper 1 as reference').click();
+  assert.equal(await page.locator('.rs-reference').textContent(),firstTitle);
+  await page.locator('.rs-picker input').fill('Giuditta');
+  await page.locator('.rs-picker select').selectOption({index:1});
+  await page.waitForFunction(()=>document.querySelector('.rs-reference')?.textContent.includes('sequential hypothesis'));
+  await switchTo('Titles');
+  await checkChart('.rs-satellite','JSON · scoped data');
+  await page.locator('.rs-match-body').first().click();
+  const next=await page.locator('.graph-paper-title').last().textContent();
+  await page.locator('.graph-paper-link').last().click();
+  await button('Find similar papers').click();
+  assert.equal(await page.locator('.rs-reference').textContent(),next);
+  await open('Overview');
+
   await button('Add papers').click();
   await page.locator('input[type=file]').setInputFiles({
     name:'papers.csv',mimeType:'text/csv',
@@ -45,7 +98,7 @@ try {
   await page.reload();
   await page.locator('.rh-trend').waitFor();
   assert.equal(await page.locator('.rh-metric b').first().textContent(),'1');
-  for (const name of ['Timeline','Journals','Authors','Concepts','Words','Goals','Methodology']) {
+  for (const name of ['Timeline','Topic trends','Research connections','Similar papers','Journals','Authors','Concepts','Words','Goals','Methodology']) {
     await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();
     await page.locator('.insight-loading').waitFor({state:'hidden'});
     assert.equal(await page.locator('.insight-notice').isVisible(),false);

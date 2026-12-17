@@ -10,6 +10,9 @@
   const plural = n => n.toLocaleString() + (n === 1 ? ' paper' : ' papers');
   const pct = (n, total) => Math.round(n * 100 / Math.max(total, 1)) + '%';
   const symbols = {
+    trends: 'M2 6c7-8 12 8 20 0 M2 12c7-8 12 8 20 0 M2 18c7-8 12 8 20 0',
+    connections: 'M3 3v7 M3 14v7 M21 3v5 M21 12v9 M3 5C13 5 10 18 21 18 M3 8C12 8 11 5 21 5 M3 17C12 17 10 14 21 14',
+    similar: 'M18 5a9 9 0 1 0 2 11 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M22 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M15 11l3-2',
     overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     papers: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h6',
     authors: 'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M22 21v-2a4 4 0 0 0-3-4 M16 3a4 4 0 0 1 0 8',
@@ -193,6 +196,8 @@
       return cards + grid(timeline +
         panel(heading('Keyword network',jump('concepts','Explore concepts')) + network(keywords,action) +
         '<footer><span>Links show shared papers</span></footer>', 'rh-network')) +
+        '<div class="rs-shortcuts">'+[['trends','Topic trends','Compare periods'],['connections','Research connections','Trace shared papers'],['similar','Similar papers','Find related work']].map(([id,title,sub],i)=>
+          `<button data-go="${id}" style="--tint:${palette[i]}"><span>${icon(id)}</span><span>${title}<small>${sub}</small></span>${icon('arrow')}</button>`).join('')+'</div>'+
         grid(panel(ranking('Leading authors',authors,action,{go:'authors',avatars:true})) +
              panel(ranking('Top journals',journals,action,{go:'journals'})));
     }
@@ -230,7 +235,7 @@
     const rows = s.kind === 'timeline' ? [...data.periods,{label:'Undated',items:data.unknown}] : data[s.kind];
     return [['group','papers','paper_ids'], ...rows.map(g=>[g.label,g.items.length,g.items.map(p=>p.id).join(';')])];
   }
-  globalThis.ReviewProfile = { kinds, render, summarize, collaborators, csv, icon };
+  globalThis.ReviewProfile = { kinds, render, summarize, collaborators, csv, icon, group };
 })();
 
 // An original, deterministic woodcut for the workspace masthead.

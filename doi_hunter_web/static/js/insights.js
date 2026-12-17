@@ -17,7 +17,7 @@
   const METHOD_GROUPS = { drugs: 'Drugs & compounds', interventions: 'Interventions',
     signals: 'Recorded signals', techniques_tools: 'Techniques & tools' };
   const STAGES = ['subjects', 'design', 'manipulation', 'measurement', 'analysis'];
-  const KINDS = { overview: 'Overview', timeline: 'Timeline', authors: 'Authors', journals: 'Journals', concepts: 'Concepts', words: 'Words', goals: 'Goals', methods: 'Methodology' };
+  const KINDS = { overview: 'Overview', timeline: 'Timeline', trends: 'Topic trends', connections: 'Research connections', similar: 'Similar papers', authors: 'Authors', journals: 'Journals', concepts: 'Concepts', words: 'Words', goals: 'Goals', methods: 'Methodology' };
   const TYPES = { test: 'Test hypothesis', effect: 'Measure effect', mechanism: 'Mechanism', compare: 'Compare', develop: 'Develop method', review: 'Review', describe: 'Describe', unknown: 'No aim detected' };
   const GOAL_PAGE_SIZE = 12;
   const GOAL_COLORS = { test: 1, effect: 0, mechanism: 3, compare: 2, develop: 5, review: 4, describe: 6, unknown: 5 };
@@ -160,6 +160,16 @@
   }
 
   /** Trigger a browser download, preserving Unicode and revoking the temporary URL. */
+  async function downloadFigure({markup,width,height},name) {
+    const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+    try {
+      const img = new Image(); await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+      const scale = Math.min(2, 12000 / height, 12000 / width), canvas = document.createElement('canvas'); canvas.width = width * scale; canvas.height = height * scale;
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')); if (!blob) throw new Error('PNG export failed'); download(blob, name + '.png');
+    } finally { URL.revokeObjectURL(url); }
+  }
+
   function download(blob, name) {
     const url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -168,8 +178,30 @@
   window.insightsPart = function insightsPart() {
     return {
       insightIcon: ReviewProfile.icon,
-      isProfile() { return ReviewProfile.kinds.includes(this.insight.kind); },
-      insight: { profileHTML: '', leftConcept: '', rightConcept: '', plot: 'line', profileQuery: '', wordQuery: '', aimOnly: false, methodId: '', kind: 'concepts', loading: false, data: {}, scope: 'all', includeSub: true, source: 'abstract',
+      isResearch() { return ReviewResearch.kinds.includes(this.insight.kind); },
+      isProfile() { return this.isResearch() || ReviewProfile.kinds.includes(this.insight.kind); },
+      similarChoices() {
+        const s=this.insight;
+        if (s.kind!=='similar') return [];
+        const q=s.profileQuery.toLowerCase().trim(), rows=[], papers=Alpine.raw(s.data).papers||[];
+        for (const [i,p] of papers.entries()) {
+          if (q && ![p.title,p.year,...(p.authors||[])].join(' ').toLowerCase().includes(q)) continue;
+          rows.push({i,title:[p.year,p.title].filter(Boolean).join(' · ')});
+          if (rows.length>=100) break;
+        }
+        const current=papers[s.seedIndex];
+        if (!q && current && !rows.some(r=>r.i===s.seedIndex)) rows.unshift({i:s.seedIndex,title:current.title});
+        return rows;
+      },
+      chooseAnchor(value) {
+        if (value==='' || !this.insight.data.papers?.[Number(value)]) return;
+        this.insight.seedIndex=Number(value); this.insight.profileQuery='';
+        this.insight.selected=null; this.renderInsight();
+        document.querySelector('.insight-view')?.scrollTo({top:0,behavior:'instant'});
+      },
+      highlightResearch(event) { if (this.isResearch()) ReviewResearch.highlight(event); },
+      insight: { topicSource:'keywords', trendOrder:'volume', trendMeasure:'count', linkDest:'journals', linkOrder:'count', seedIndex:0, matchBasis:'both',
+        profileHTML: '', leftConcept: '', rightConcept: '', plot: 'line', profileQuery: '', wordQuery: '', aimOnly: false, methodId: '', kind: 'concepts', loading: false, data: {}, scope: 'all', includeSub: true, source: 'abstract',
         collectionIds: [], collectionDraft: [], collectionQuery: '', collectionPicker: false,
         goalView: 'atlas', goalKind: '', goalTheme: '', goalQuery: '', goalPage: 0,
         resultDirection: '', resultMode: 'all', conceptView: 'network', conceptCount: 24, conceptSingles: false, conceptBroad: false, conceptEdges: [],
@@ -178,6 +210,9 @@
       insightKinds: Object.entries(KINDS).map(([id, label]) => ({ id, label })),
       insightTitle() { return KINDS[this.insight.kind]; },
       insightDescription() { return ({ overview: 'An overview of your research library', timeline: 'When was the research published?',
+          trends:'How topic frequency and paper share change over time',
+          connections:'Which journals and authors connect to each topic?',
+          similar:'Find papers with overlapping titles and keywords',
           authors: 'Contributors and recurring collaborations', journals: 'Where the papers in your library appear', concepts: 'Themes that connect your literature', words: 'The language of this body of work', goals: 'Research questions, shared themes and evidence across every paper', methods: 'How the science was done, with evidence for every step' })[this.insight.kind]; },
       insightWords() {
         const state = this.insight;
@@ -290,7 +325,7 @@
         return this.loadInsight();
       },
       /** Capture navigation context before entering the map; switching map kinds keeps that scope. */
-      async openInsight(kind = 'concepts', explicit = null) {
+      async openInsight(kind = 'concepts', explicit = null, referenceId = null) {
         if (!KINDS[kind]) kind = 'concepts';
         if (explicit !== null) {
           this.insight.scope = explicit.collection_ids?.length ? 'collections' : explicit.collection_id ? 'collection:' + explicit.collection_id : explicit.author ? 'author:' + explicit.author : explicit.tag || explicit.subject ? 'tag:' + (explicit.tag || explicit.subject) : 'all';
@@ -301,7 +336,7 @@
         }
         this.virtual = 'graph'; this.clearItem(); this.closeContextMenu();
         this.insight.kind = kind; this.insight.data = {}; this.insight.svg = ''; this.insight.profileHTML = ''; this.insight.focus = explicit?.focus || ''; this.insight.cluster = null;
-        return this.loadInsight();
+        return this.loadInsight({referenceId});
       },
       // Public compatibility routes used by existing collection/author context menus.
       openGraph(scope) { return this.openInsight('concepts', scope ?? null); },
@@ -309,7 +344,7 @@
       loadSubjectGraph(extra = {}) { if ('focus' in extra) this.insight.focus = extra.focus; return this.loadInsight(); },
       resetGraphFocus() { this.insight.focus = ''; this.insight.cluster = null; return this.loadInsight(); },
       async resetInsightScope() { this.insight.scope = 'all'; this.insight.collectionIds = []; this.insight.collectionPicker = false; this.insight.focus = ''; this.insight.cluster = null; return this.loadInsight(); },
-      async loadInsight() {
+      async loadInsight({referenceId=null,refresh=false}={}) {
         const s = this.insight, request = ++s.request, params = { include_sub: s.includeSub ? 'true' : 'false', source: s.source, limit: s.kind === 'concepts' ? 80 : 150, focus: s.focus };
         const colon = s.scope.indexOf(':');
         const type = colon >= 0 ? s.scope.slice(0, colon) : s.scope;
@@ -318,13 +353,22 @@
         if (s.scope === 'collections') params.collection_ids = s.collectionIds;
         if (type === 'author') params.author = value;
         if (type === 'tag') params.tag = value;
-        s.profileQuery = ''; s.wordQuery = ''; s.wordConcept = ''; s.methodId = '';
+        s.seedIndex=0; s.profileQuery = ''; s.wordQuery = ''; s.wordConcept = ''; s.methodId = '';
         s.goalKind = ''; s.goalTheme = ''; s.goalQuery = ''; s.aimOnly = false; s.resultDirection = '';
         s.loading = true; s.error = ''; s.selected = null; s.page = 0; s.goalPage = 0; s.cluster = null;
         try {
           const data = await api.get('/api/insight/' + (this.isProfile() ? 'profile' : s.kind), params);
           if (s.request !== request) return;
           s.data = data;
+          if (this.isResearch() && !refresh) {
+            s.trendOrder='volume'; s.linkOrder='count'; s.matchBasis='both';
+            s.topicSource=data.papers.some(p=>p.keywords?.length)?'keywords':'terms';
+            s.linkDest=data.papers.some(p=>p.journal)?'journals':'authors';
+          }
+          if (s.kind==='similar' && referenceId!=null) {
+            s.seedIndex=data.papers.findIndex(p=>p.id===referenceId);
+            if (s.seedIndex<0) this.toast('That paper falls outside this selection. Select a reference from the available papers.');
+          }
           if (s.kind === 'concepts') {
             if (!this.visibleConcepts().length) s.conceptSingles = true;
             const choices = this.visibleConcepts();
@@ -368,9 +412,18 @@
         this.insight.page = 0; this.renderInsight();
       },
       profileClick(event) {
-        const el = event.target.closest('[data-index],[data-go],[data-plot],[data-delta]');
+        const el = event.target.closest('[data-index],[data-go],[data-plot],[data-delta],[data-setting],[data-seed]');
         if (!el) return;
-        const { go, plot, delta } = el.dataset;
+        const { go, plot, delta, setting, value, seed } = el.dataset;
+        if (this.isResearch()) ReviewResearch.highlight({currentTarget:event.currentTarget,target:el,type:'focusout'});
+        if (seed!==undefined) return this.chooseAnchor(seed);
+        if (['topicSource','trendOrder','trendMeasure','linkDest','linkOrder','matchBasis'].includes(setting)) {
+          this.insight[setting]=value;
+          this.insight.selected=null;
+          this.renderInsight();
+          if (event.type==='keydown') this.$nextTick(()=>document.querySelector(`[data-setting="${setting}"][aria-pressed=true]`)?.focus());
+          return;
+        }
         if (go) return this.openInsight(go);
         if (plot) this.insight.plot = plot;
         else if (delta) this.insight.page += Number(delta);
@@ -474,9 +527,10 @@
       renderInsight() {
         const s = this.insight; s.actions = []; s.height = HEIGHT; s.width = WIDTH;
         if (this.isProfile()) {
-          s.profileHTML = ReviewProfile.render(Alpine.raw(s), detail => this.insightAction({
+          const renderer=this.isResearch()?ReviewResearch:ReviewProfile;
+          s.profileHTML = renderer.render(Alpine.raw(s), detail => this.insightAction({
             label: detail.label, items: detail.items,
-            description: paperCount(detail.items.length) + ' in the selected scope.',
+            description: detail.description || paperCount(detail.items.length) + ' in the selected scope.',
           }));
           return;
         }
@@ -814,6 +868,7 @@
       inspectGoalPaper(paper) { this.insight.selected = this.goalPaperDetail(paper); this.clearItem(); this.$nextTick(() => this.renderInsight()); },
       insightCSV() {
         const d = this.insight.data, kind = this.insight.kind;
+        if (this.isResearch()) return ReviewResearch.csv(Alpine.raw(this.insight));
         if (this.isProfile()) return ReviewProfile.csv(this.insight);
         if (kind === 'goals' && this.insight.goalView === 'outcomes') return [
           ['paper_id', 'paper_title', 'factor', 'outcome', 'direction', 'source', 'evidence', 'drugs', 'species', 'conditions'],
@@ -836,11 +891,17 @@
           ...(d.nodes || []).map(node => ['node', node.id, node.label, node.count, node.cluster, node.items.map(paper => paper.id).join(';'), node.prevalence, '', !!node.broad_metadata]),
           ...(d.edges || []).map(edge => ['edge', edge.source, edge.target, edge.weight, '', (edge.item_ids || []).join(';'), '', edge.jaccard, !!edge.broad_metadata])];
       },
+      insightFormats() {
+        const image=!this.isProfile() || (this.isResearch() && this.insight.profileHTML.includes('<svg class="rs-plot'));
+        return image?['png','csv','json']:['csv','json'];
+      },
       async exportInsight(format) {
         const s = this.insight, name = `ReviewHunter-${s.kind}-${(s.data.scope?.label || 'library').replace(/[^a-z0-9-]/gi, '_')}`;
         try {
-          if (format === 'json') return download(new Blob([JSON.stringify(s.data, null, 2)], { type: 'application/json' }), name + '.json');
+          const output = format==='json' && this.isResearch() ? {...s.data,analysis:s.kind,table:this.insightCSV()} : s.data;
+          if (format === 'json') return download(new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' }), name + '.json');
           if (format === 'csv') return download(new Blob(['\ufeff' + this.insightCSV().map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), name + '.csv');
+          if (this.isResearch()) return await downloadFigure(ReviewResearch.figure(Alpine.raw(s),this.insightTitle(),{text,textLines,wrapText}),name);
           const background = this.dark ? '#0f111c' : '#f8f9fb', foreground = this.dark ? '#eef0f4' : '#272b3c';
           const notes = s.kind === 'methods' ? [this.insightLimits(), 'Reporting checks describe available text, not study quality.',
             ...(s.data.checks || []).map(c => `${c.label}: ${c.count}/${c.assessed ?? s.data.scope?.items ?? 0} assessed papers${c.unavailable ? `; ${c.unavailable} unavailable` : ''}`),
@@ -865,13 +926,7 @@
             return `<circle cx="${x + 4}" cy="${y - 4}" r="4" fill="${wordColour({ concept_id: category.id })}"/>` + text(x + 15, y, category.label, 11);
           }).join('');
           const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${s.width}" height="${height}" viewBox="0 0 ${s.width} ${height}"><style>svg{color:${foreground}}text:not([font-family]){font-family:Arial,sans-serif}text:not([fill]){fill:${foreground}}.insight-svg-card{fill:${this.dark ? '#181b29' : '#fff'};stroke:${this.dark ? '#272b3c' : '#dde1ea'}}.insight-label{paint-order:stroke;stroke:${background};stroke-width:3px;stroke-linejoin:round}</style><rect width="100%" height="100%" fill="${background}"/>${text(20, 27, this.insightTitle() + ' · ' + (s.data.scope?.label || ''), 20)}${text(20, 49, `${s.data.scope?.items || 0} papers · ${s.kind === 'methods' ? 'Displayed page ' + (s.page + 1) + '; CSV/JSON include every paper. 0 = not detected.' : 'Evidence and complete data in the accompanying JSON.'}`, 11)}<g transform="translate(0,65)">${s.svg}</g>${footer.map((line, i) => text(20, s.height + 90 + i * 22, line, 12)).join('')}${legendMarkup}</svg>`;
-          const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
-          try {
-            const img = new Image(); await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
-            const scale = Math.min(2, 12000 / height, 12000 / s.width), canvas = document.createElement('canvas'); canvas.width = s.width * scale; canvas.height = height * scale;
-            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')); if (!blob) throw new Error('PNG export failed'); download(blob, name + '.png');
-          } finally { URL.revokeObjectURL(url); }
+          await downloadFigure({markup,width:s.width,height},name);
         } catch (e) { this.toast('Export failed: ' + (e.message || 'Could not render image'), 'error'); }
       },
     };

@@ -39,6 +39,7 @@
   <script src="/static/js/goal_views.js"></script>
   <script src="/static/js/analysis_views.js"></script>
   <script src="/static/js/profile.js"></script>
+  <script src="/static/js/research.js"></script>
   <script src="/static/js/insights.js"></script>
   <script src="/static/js/collab.js"></script>
   <script src="/static/app.js"></script>
@@ -339,7 +340,7 @@
         <div><div class="rail-label" x-show="insight.kind!=='overview'">Insights</div><h1 class="font-serif" x-text="insight.kind==='overview' ? 'Insights' : insightTitle()"></h1><p x-show="insight.kind!=='overview'" x-text="insightDescription()"></p></div>
         <div class="insight-export" x-data="{open:false}" @click.outside="open=false">
           <button class="action-secondary" @click="open=!open" :disabled="insight.loading || !insightHasData()"><span class="rh-symbol" x-html="insightIcon('export')"></span>Export</button>
-          <div x-show="open" class="insight-export-menu"><template x-for="format in (isProfile() ? ['csv','json'] : ['png','csv','json'])" :key="format"><button @click="exportInsight(format); open=false" x-text="format==='png' ? 'PNG · current view' : format.toUpperCase() + ' · scoped data'"></button></template></div>
+          <div x-show="open" class="insight-export-menu"><template x-for="format in insightFormats()" :key="format"><button @click="exportInsight(format); open=false" x-text="format==='png' ? 'PNG · current view' : format.toUpperCase() + ' · scoped data'"></button></template></div>
         </div>
       </header>
       <div class="insight-scope-bar">
@@ -382,7 +383,16 @@
             <div class="rh-profile">
               <p class="rh-note" x-show="insightLimits()" x-text="insightLimits()"></p>
               <input class="rh-filter" type="search" x-show="['authors','journals'].includes(insight.kind)" :placeholder="'Filter ' + insight.kind + '…'" :aria-label="'Filter ' + insight.kind" x-model="insight.profileQuery" @input.debounce.120ms="insight.page=0; renderInsight()">
-              <div x-html="insight.profileHTML" @click="profileClick($event)" @keydown.enter.prevent="profileClick($event)" @keydown.space.prevent="profileClick($event)"></div>
+              <template x-if="insight.kind==='similar'"><div class="rs-picker">
+                <label>Find a reference paper<input type="search" class="rh-filter" placeholder="Search title, author or year…" x-model="insight.profileQuery"></label>
+                <label>Choose a paper
+                  <select @change="chooseAnchor($event.target.value)" x-effect="const choice=insight.profileQuery||insight.seedIndex&lt;0?'':String(insight.seedIndex); $nextTick(()=>$el.value=choice)">
+                    <option value="" disabled x-text="similarChoices().length?'Select a match…':'No matching papers'"></option>
+                    <template x-for="p in similarChoices()" :key="p.i"><option :value="p.i" x-text="p.title"></option></template>
+                  </select>
+                </label>
+              </div></template>
+              <div x-html="insight.profileHTML" @mouseover="highlightResearch($event)" @mouseleave="highlightResearch($event)" @focusin="highlightResearch($event)" @focusout="highlightResearch($event)" @click="profileClick($event)" @keydown.enter.prevent="profileClick($event)" @keydown.space.prevent="profileClick($event)"></div>
             </div>
           </template>
           <template x-if="!isProfile()"><div class="rh-analysis">
@@ -957,6 +967,7 @@
 
         <!-- RELATED -->
         <div x-show="detailTab==='related'" class="px-4 py-3 space-y-2">
+          <button x-show="!selectedItem.deleted_at" @click="openInsight('similar',null,selectedItem.id)" class="action-secondary w-full text-sm"><span class="rh-symbol" x-html="insightIcon('similar')"></span> Find similar papers</button>
           <div class="relative">
             <input x-model="relatedQuery" @input.debounce.250ms="searchRelated()" placeholder="Search library to relate an item" class="field-input w-full !h-8 !border-ink-200 dark:!border-ink-700">
             <div x-show="relatedResults.length" class="menu-pop left-0 right-0 top-9">

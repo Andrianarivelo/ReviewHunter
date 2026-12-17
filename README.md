@@ -217,12 +217,18 @@ Open **Overview** for the publication timeline, keyword network, leading authors
 Click a chart point, keyword or row to inspect the papers behind it.
 
 - **Timeline** shows papers per period, including gaps and a separate count of undated papers.
+- **Topic trends** plots up to six keywords or title terms over time. Switch from counts to share to account for different publication volumes. Choose **Rising** or **Declining** to rank topics by the change in their share of dated papers, in percentage points.
+- **Research connections** links topics to journals or authors. Select a ribbon to inspect the shared papers. **Lift** ranks pairs by how often they occur together relative to what their individual frequencies predict.
+- **Similar papers** finds the nearest matches to a reference in the current selection. From a paper, click **Find similar papers** in its web details or the desktop **Related** tab. Choose titles, keywords or both. Select a numbered point to compare papers, or use the arrow beside a match to make it the new reference.
 - **Authors** identifies frequent contributors and repeated co-author pairs. Names are matched by spelling.
 - **Journals** shows how many papers appear in the three leading sources and which journals appear once.
 - **Concepts → Compare two** separates papers mentioning one concept, both, or the other.
 - **Words → Paper reach** distinguishes repeated uses from the number of papers using a term.
 - **Goals** can isolate explicit aims and filter by question type using a distribution bar.
 - **Methodology** lets you select a detected method to review the matching papers and source sentences.
+
+These three views run locally. Use **Export** for a PNG of the chart, CSV of the underlying
+counts or scores, or JSON with the scoped metadata and results.
 
 Opening Insights from a collection inherits that collection. **Select collections** combines any
 checked collections, including optional subcollections on desktop. Overlapping papers are counted
@@ -275,7 +281,7 @@ ICSS now has its own assay chip. Specific design cues capture temperature-condit
 dose groups, randomised condition order and repeated treatment sessions. Random order does not
 imply random allocation. [Source-text audit](docs/design-detail-audit.md) records the reported cases.
 
-**Export** saves scoped data as CSV or JSON. The four text analyses also support PNG export. The methodology CSV contains every
+**Export** saves scoped data as CSV or JSON. The four text analyses and the three interactive research charts support PNG export. The methodology CSV contains every
 analysed paper and method (1 = detected, 0 = not detected); JSON retains evidence and reporting details.
 Pipelines and heatmaps paginate long scopes; PNG exports the displayed page with reporting checks.
 Scopes are capped at 2,000 papers, and goal extraction scans up to 60,000 indexed characters per paper.

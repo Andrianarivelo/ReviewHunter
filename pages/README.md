@@ -43,7 +43,7 @@ Site owners can optionally set the GitHub Actions **repository variable** `REVIE
 
 ### What changes in each direction
 
-- All active papers, authors, dates, journals, abstracts, identifiers, stars, collection paths, keywords and tags feed the web view. The eight Insights are recomputed on the device. Indexed text improves text-based views. PDFs open on demand.
+- All active papers, authors, dates, journals, abstracts, identifiers, stars, collection paths, keywords and tags feed the web view. The eleven Insights are recomputed on the device. Indexed text improves text-based views. PDFs open on demand.
 - From the connected web library, add papers or PDFs, edit metadata, assign collections, star papers, write web notes and move papers to desktop Trash. A web note is a dedicated child note on desktop. Edits to that note return as plain text. Other notes, private annotations, unrelated attachments, credentials and settings stay outside the web copy. Existing desktop tags and subjects contribute to analysis separately from editable keywords. The separate browser **My library** stays local.
 - The web app sends a signed change file when you save. Pending changes appear in the current tab. Wait for desktop confirmation before editing that paper again. Other devices receive confirmed changes on their next check. Keep both sync folders private. A person with access to the snapshot and inbox can submit edits.
 - If the paper changed in the meantime, the desktop keeps its copy and saves the proposed change for review under **Web library**. A conflicting batch is rejected as a unit. Copy any wanted edits before choosing **Mark reviewed**. With Drive for desktop, local software cannot verify the cloud sharing permissions. Do not select a shared directory.
@@ -60,7 +60,15 @@ If sign-in fails, check the exact JavaScript origin, test user and Drive API pro
 
 GitHub Pages serves static assets. GitHub Actions tests and redeploys them after changes to the site, shared app or workflow on `main`. A failed test prevents deployment. The site does not require a developer machine, scheduled job, API token or continuously running server. Computation happens when someone uses the app.
 
-Overview, Timeline, Authors and Journals use the same JavaScript aggregation on desktop and web. For Concepts, Words, Goals and Methodology, a dedicated worker runs the desktop analysis modules in self-hosted Pyodide. Each text analysis is capped at 2,000 papers, with an independent cap for comparisons. Counts, word patterns and inferred research aims need to be interpreted against the available text. A detected method is a cue to read the source.
+Overview, Timeline, Topic trends, Research connections, Similar papers, Authors and Journals use the same JavaScript aggregation on desktop and web. For Concepts, Words, Goals and Methodology, a dedicated worker runs the desktop analysis modules in self-hosted Pyodide. Each text analysis is capped at 2,000 papers, with an independent cap for comparisons. Counts, word patterns and inferred research aims need to be interpreted against the available text. A detected method is a cue to read the source.
+
+### Reading the new charts
+
+All three charts use the selected library or collection. Metadata analyses use the entire selection on Pages and up to 2,000 papers on desktop. Use the evidence panel to see individual papers. PNG exports include chart labels and a legend where needed. CSV and JSON include the numeric results.
+
+- **Topic trends** counts each topic once per dated paper. Band thickness shows counts or the fraction of all papers in each period. A paper can have several topics. The comparison uses the first and last halves of the displayed periods, skipping the middle period if needed. Rising and declining topics need at least two papers. A change from 10% to 15% is an increase of 5 percentage points.
+- **Research connections** draws the most frequent topics and up to seven authors or journals represented among those topics. A ribbon counts distinct papers shared by its endpoints. Lift equals the observed count divided by the expected count under independence, computed across papers with both fields. The lift ranking requires at least two shared papers. Small samples can produce large ratios.
+- **Similar papers** computes cosine similarity from distinct title words and exact keyword phrases. Weights are 1 + ln((1 + paper count) / (1 + papers with the term)). Frequent English title words are filtered. The eight closest papers with a nonzero score appear in the chart. The export includes all matches. Similarity describes language and indexing. Read the papers to evaluate their conclusions.
 
 The desktop edition also offers nested collections, advanced bibliography styles, annotation, PDF retrieval, browser and Word integration, shared libraries and Drive backups. The desktop database remains on the desktop.
 
@@ -84,4 +92,4 @@ npm run smoke
 python -m http.server 3000 --directory dist
 ```
 
-Set `CHROME_BIN` if Chrome is outside the standard Linux paths. The smoke test serves the distribution under `/ReviewHunter/` and tests browser storage, imports, offline operation, all eight views a mobile viewport and two-way sync using simulated Google responses. Do not serve the repository root. The build copies only allowlisted assets to `dist/`. The GitHub Pages source must be **GitHub Actions**. The workflow can also be started manually on `main` to redeploy.
+Set `CHROME_BIN` if Chrome is outside the standard Linux paths. The smoke test serves the distribution under `/ReviewHunter/` and tests browser storage, imports, offline operation, all eleven views, a mobile viewport and two-way sync using simulated Google responses. Do not serve the repository root. The build copies only allowlisted assets to `dist/`. The GitHub Pages source must be **GitHub Actions**. The workflow can also be started manually on `main` to redeploy.

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./pages.css">
   <script defer src="./profile.js"></script>
+  <script defer src="./research.js"></script>
   <script defer src="./analysis_views.js"></script>
   <script defer src="./goal_views.js"></script>
   <script defer src="./insights.js"></script>
@@ -260,6 +261,7 @@
               <template x-for="(file,i) in current.pdfs || []" :key="file">
                 <button class="primary" @click="drivePDF(file)" :disabled="driveWaiting" x-text="current.pdfs.length===1?'Open PDF':'Open PDF '+(i+1)"></button>
               </template>
+              <button class="secondary" @click="const id=current.id; hide(); openInsight('similar',null,id)"><icon name="orbit"></icon> Find similar papers</button>
               <button class="secondary" @click="copyCitation">Copy reference</button>
               <button class="danger" x-show="(mirror || !demo) && !current.waiting" @click="show('remove')">Remove</button>
             </div>

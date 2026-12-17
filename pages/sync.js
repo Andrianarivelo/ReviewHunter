@@ -178,8 +178,9 @@ export function syncControls() {
           s.collectionIds=scope.map(idOf).filter(Boolean);
           s.scope=s.collectionIds.length?'collections':'all';
         }
+        const referenceId=s.kind==='similar'?s.data.papers?.[s.seedIndex]?.id:null;
         s.data={}; s.svg=''; s.profileHTML=''; s.actions=[];
-        this.loadInsight();
+        this.loadInsight({referenceId,refresh:true});
       }
     },
     resetLibrary() {
