@@ -310,3 +310,28 @@ def test_api_journal_metrics_endpoints(client, monkeypatch):
 
     r = client.get("/api/journal-metrics/search", params={"q": "Psychopharmacology"})
     assert r.status_code == 200 and r.json()["results"]
+
+
+def test_unmatched_name_lookup_never_blanks_items_resolved_by_issn(library, monkeypatch):
+    """Regression (2026-12-17): the periodic backfill rewrote the same items every minute.
+
+    "Synapse" items with an ISSN resolve through OpenAlex; a "Synapse" item without one is looked up by
+    name, which finds nothing. That empty result used to blank the ISSN items too, so every pass found
+    them empty again, rewrote them and reloaded the open library.
+    """
+    from doi_hunter_web import catalog
+
+    install_router(monkeypatch, [(lambda p: p.get("filter") == "issn:0269-8811", [PSYCHOPHARM])])
+    with_issn = [catalog.create_item({"title": f"P{i}", "journal": "Journal of Psychopharmacology",
+                                      "issn": "0269-8811"})["id"] for i in range(2)]
+    name_only = catalog.create_item({"title": "N", "journal": "Journal of Psychopharmacology"})["id"]
+
+    first = jm.refresh_many()
+    assert first["items_updated"] == 2
+    values = [catalog.get_item(i)["impact_factor"] for i in with_issn]
+    assert all(v is not None and abs(v - 4.26) < 1e-6 for v in values)       # not blanked by the name lookup
+    assert catalog.get_item(name_only)["impact_factor"] is None               # name lookup found nothing
+
+    second = jm.refresh_many()                                               # the next periodic pass
+    assert second["items_updated"] == 0                                      # settles: nothing rewritten
+    assert all(catalog.get_item(i)["impact_factor"] is not None for i in with_issn)

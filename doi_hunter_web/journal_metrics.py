@@ -287,6 +287,11 @@ def apply_to_items_of_journal(issn: Optional[str], journal: Optional[str], row: 
     journal name (SQLite has no casefold(), so the exact comparison runs in Python), so an item never
     receives another journal's number by accident. A cheap SQL prefilter keeps this fast on large
     libraries without needing an extra index.
+
+    A name lookup only reaches items WITHOUT a usable ISSN: an item with an ISSN is always resolved
+    by its ISSN. Before this rule, a name lookup that found nothing ("Synapse") blanked every
+    "Synapse" item, the ISSN lookup of the same pass filled them again, and the periodic backfill
+    (server._impact_factor_loop) rewrote the same items and reloaded the open library every minute.
     """
     conn = get_conn()
     display = row.display() if row else {"value": None, "source": None, "year": None}
@@ -301,9 +306,10 @@ def apply_to_items_of_journal(issn: Optional[str], journal: Optional[str], row: 
     elif journal and journal.strip():
         prefix = journal.strip()[:12]
         candidates = conn.execute(
-            "SELECT id, journal FROM items WHERE deleted_at IS NULL AND journal LIKE ?", (f"%{prefix}%",)
+            "SELECT id, journal, issn FROM items WHERE deleted_at IS NULL AND journal LIKE ?", (f"%{prefix}%",)
         ).fetchall()
-        ids = [c["id"] for c in candidates if _normalize_name(c["journal"]) == _normalize_name(journal)]
+        ids = [c["id"] for c in candidates if _normalize_name(c["journal"]) == _normalize_name(journal)
+               and not normalize_issn(c["issn"])]
     else:
         return 0
     if not ids:
