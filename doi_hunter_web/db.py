@@ -462,18 +462,21 @@ def reset_connections() -> None:
 
 
 @contextmanager
-def tx():
-    """Explicit transaction. Nested use is flattened (SQLite has no nested BEGIN)."""
+def tx(*, immediate: bool = False):
+    """Nested calls share the outer transaction. For read-then-write saves,
+    reserve the writer before reading so a WAL snapshot cannot go stale.
+    """
     conn = get_conn()
     if conn.in_transaction:
         yield conn
         return
+    conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
     try:
-        conn.execute("BEGIN")
         yield conn
         conn.execute("COMMIT")
     except Exception:
-        conn.execute("ROLLBACK")
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
 
 

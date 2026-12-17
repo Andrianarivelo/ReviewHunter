@@ -162,7 +162,7 @@ def receive(state, batch, raw, read_current):
     except (ValueError, KeyError, TypeError, AttributeError):
         return False
     try:
-        with tx() as db:
+        with tx(immediate=True) as db:
             if db.execute("SELECT 1 FROM web_receipts WHERE batch=?", (batch,)).fetchone():
                 return True
             files = []

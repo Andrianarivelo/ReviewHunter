@@ -32,6 +32,31 @@ def test_create_patch_and_citation_key(library):
     assert patched["field_values"]["conferenceName"] == "NeurIPS"
 
 
+def test_save_existing_paper_during_background_write(library, monkeypatch):
+    """Simulate a competing index update between the DOI lookup and adding a tag."""
+    from contextlib import closing
+    from doi_hunter_web import catalog, db
+
+    paper = catalog.create_item({"doi": "10.1234/locked", "title": "Shared item"})
+    fill = catalog._fill_missing
+    with closing(sqlite3.connect(db.db_path(), isolation_level=None, timeout=0)) as worker:
+        def update_during_save(*args):
+            try:
+                worker.execute("UPDATE items SET status='downloaded' WHERE id=?", (paper["id"],))
+            except sqlite3.OperationalError as exc:
+                # The background writer can wait for the in-flight save, then retry.
+                assert exc.sqlite_errorcode == sqlite3.SQLITE_BUSY
+            return fill(*args)
+
+        monkeypatch.setattr(catalog, "_fill_missing", update_during_save)
+        saved = catalog.create_item({"doi": paper["doi"], "tags": ["read"]})
+        worker.execute("UPDATE items SET status='downloaded' WHERE id=?", (paper["id"],))
+
+    assert saved["id"] == paper["id"]
+    assert [t["name"] for t in saved["tags"]] == ["read"]
+    assert catalog.get_item(paper["id"])["status"] == "downloaded"
+
+
 def test_doi_conflict_on_patch_is_reported(library):
     from doi_hunter_web import catalog as c
 

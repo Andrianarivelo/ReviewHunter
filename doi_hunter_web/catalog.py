@@ -484,7 +484,7 @@ def create_item(data: dict, *, dedupe_doi: bool = True) -> dict:
     creators = clean_creators(data.get("creators") or data.get("authors") or [])
     doi = normalize_doi(data.get("doi") or (data.get("field_values") or {}).get("DOI")) or None
 
-    with tx():
+    with tx(immediate=True):
         row = None
         if dedupe_doi and doi:
             row = conn.execute("SELECT id, deleted_at FROM items WHERE doi=?", (doi,)).fetchone()
