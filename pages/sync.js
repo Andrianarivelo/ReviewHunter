@@ -1,5 +1,5 @@
 import {addition,change,preview,sign} from './edits.js';
-import {AccessLost, authorize, folderSource, validClient} from './drive.js';
+import {AccessLost, LibraryUnavailable, authorize, folderSource, validClient} from './drive.js';
 
 const localKey = 'reviewhunter-google';
 const configID = typeof GOOGLE_WEB_CLIENT !== 'undefined' ? GOOGLE_WEB_CLIENT : '';
@@ -14,12 +14,28 @@ export function syncControls() {
   try { saved = JSON.parse(localStorage.getItem(localKey)); } catch {}
   return {
     sending:false, pendingEdits:0, syncConflict:false, mirror:false, remote:[], syncing:false, driveError:'', driveChecked:'', driveUpdated:'', driveLabel:'',
+    driveSession:'', driveAccount:'', driveSearched:'', pdfsPending:false, waitingFolder:'', latestPdf:'',
     driveClient:saved?.client || configID, driveMode:saved?.mode==='folder'?'folder':'api',
     canPick:!!window.showDirectoryPicker, origin:location.origin, driveChoices:[], driveWaiting:false,
     driveReady() { return validClient(this.driveClient.trim()); },
+    driveStatus() {
+      if (this.driveError) return 'Check Drive';
+      if (this.syncing) return this.driveSession ? 'Checking…' : 'Connecting…';
+      if (this.mirror) return this.pendingEdits ? 'Edits pending' : this.pdfsPending ? 'PDFs pending' : 'Library connected';
+      if (this.driveChoices.length) return 'Choose library';
+      return this.driveSession ? 'Waiting for library' : 'Connect Drive';
+    },
+    libraryStatus() {
+      if (this.syncing) return 'Checking…';
+      if (this.driveError && this.driveSession) return 'Needs attention';
+      if (this.mirror) return this.paperCount(this.remote.length);
+      if (this.driveChoices.length) return 'Choose library';
+      if (this.waitingFolder) return 'Folder found';
+      return this.driveSession ? 'Waiting for desktop' : 'Not connected';
+    },
     initSync() {
       const refresh = () => {
-        if (this.mirror && !document.hidden && !this.syncing) this.refreshDrive();
+        if (!document.hidden && (this.mirror || (source && this.modal==='drive' && !this.driveChoices.length))) this.refreshDrive();
       };
       document.addEventListener('visibilitychange',refresh);
       window.addEventListener('online',refresh);
@@ -36,8 +52,15 @@ export function syncControls() {
         const session = local ? await folderSource() : await authorize(client,this.driveMode);
         if (run!==generation) { session.close(); return; }
         source = session;
+        this.driveSession=local?'local':'google';
+        // Never switch libraries behind an import or editor. Only search while
+        // the connection panel is open, then refresh an active library normally.
+        refreshTimer=setInterval(()=>{
+          if (!document.hidden && navigator.onLine && this.modal==='drive' && !this.driveChoices.length) this.refreshDrive();
+        },15000);
         if (!local) {
           try { localStorage.setItem(localKey,JSON.stringify({client,mode:this.driveMode})); } catch {}
+          session.account().then(name=>{ if (run===generation) this.driveAccount=name; }).catch(()=>{});
           expiryTimer = setTimeout(()=>this.disconnected('Session expired. Sign in again.'),session.expires-Date.now());
         }
       } catch(e) {
@@ -52,9 +75,12 @@ export function syncControls() {
       this.syncing=true;
       try {
         const choices = await source.libraries();
-        if (run!==generation) return;
+        if (run!==generation || (!this.mirror && this.modal!=='drive')) return;
+        this.driveSearched=time(Date.now());
+        this.waitingFolder=''; this.latestPdf='';
         const key = choice || folder;
         if (!key && choices.length>1) {
+          this.driveError='';
           this.driveChoices=choices.map(c=>({key:c.key,label:c.label+' · '+time(c.modified)}));
           return;
         }
@@ -63,9 +89,10 @@ export function syncControls() {
           throw new AccessLost('The selected web library is missing or duplicated. Check the folder and reconnect.');
         if (version!==item.version) {
           const copy = await item.read();
-          if (run!==generation || this.sending) return;
+          if (run!==generation || this.sending || (!this.mirror && this.modal!=='drive')) return;
           const initial = !this.mirror;
           sync=copy.sync; desktop=copy.papers;
+          this.pdfsPending=!!sync.pdfsPending;
           try {
             for (const id of JSON.parse(localStorage.getItem(sync.inbox)||'[]'))
               if (!queued.has(id) && /^[a-f0-9]{32}$/.test(id)) queued.set(id,{changes:[]});
@@ -85,17 +112,24 @@ export function syncControls() {
           this.driveChoices=[];
           if (initial) {
             this.hide();
+            clearInterval(refreshTimer);
             refreshTimer=setInterval(()=>{
               if (!document.hidden && navigator.onLine) this.refreshDrive();
             },60000);
-            this.toast('Desktop connected · '+this.paperCount(papers.length));
+            this.toast('Desktop connected · '+this.paperCount(this.remote.length));
           }
         }
         this.driveError=''; this.driveChecked=time(Date.now());
       } catch (e) {
         if (run!==generation) return;
-        if (e instanceof AccessLost || !this.mirror) this.disconnected(e.message);
-        else this.driveError='Showing the last copy. '+e.message;
+        if (e instanceof AccessLost || (e instanceof LibraryUnavailable && this.mirror)) {
+          this.disconnected(e.message || 'The connected library is no longer available. Check the desktop folder and reconnect.');
+        } else if (e instanceof LibraryUnavailable) {
+          this.driveSearched=time(Date.now());
+          this.waitingFolder=e.folder;
+          this.latestPdf=e.latestPdf?time(e.latestPdf):'';
+          this.driveChoices=[]; this.driveError=e.message;
+        } else this.driveError=(this.mirror?'Showing the last copy. ':'')+e.message;
       } finally { if (run===generation) this.syncing=false; }
     },
     async sendEdits(paper, next, entries=null) {
@@ -160,6 +194,7 @@ export function syncControls() {
       generation++;
       clearInterval(refreshTimer); clearTimeout(expiryTimer);
       source?.close(); source=null; folder=''; version='';
+      this.driveSession=''; this.driveAccount=''; this.driveSearched=''; this.pdfsPending=false; this.waitingFolder=''; this.latestPdf='';
       this.syncing=false; this.driveWaiting=false; this.driveChoices=[];
       sync=null; desktop=[]; queued.clear(); this.pendingEdits=0; this.syncConflict=false; this.sending=false;
     },

@@ -47,7 +47,7 @@ PENDING_RESTORE = "library.db.restore-pending"
 
 _state_lock = threading.Lock()
 _oauth_state: dict[str, Any] = {"running": False, "error": "", "finished_at": ""}
-_sync_state: dict[str, Any] = {"running": False, "last_result": None, "error": ""}
+_sync_state: dict[str, Any] = {"running": False, "last_result": None, "error": "", "progress": ""}
 
 
 # ======================================================================================
@@ -339,13 +339,14 @@ def sync_up(*, include_files: bool = True) -> dict:
     with _state_lock:
         if _sync_state["running"]:
             return {"ok": False, "reason": "sync already running"}
-        _sync_state.update(running=True, error="")
+        _sync_state.update(running=True, error="", progress="Preparing Drive backup…")
     try:
         svc = _service()
         root = _ensure_folder(svc, DRIVE_ROOT_FOLDER)
         backups = _ensure_folder(svc, "backups", root)
         papers = _ensure_folder(svc, "papers", root)
         backup = create_backup(config.backups_dir())
+        _sync_state["progress"] = "Uploading backup archive…"
         media = MediaFileUpload(backup["path"], mimetype="application/zip", resumable=True)
         svc.files().create(body={"name": Path(backup["path"]).name, "parents": [backups]}, media_body=media,
                            fields="id").execute()
@@ -354,7 +355,8 @@ def sync_up(*, include_files: bool = True) -> dict:
         if include_files:
             rows = conn.execute("SELECT id, path, mime FROM attachments WHERE kind IN ('file','snapshot') "
                                 "AND path IS NOT NULL").fetchall()
-            for row in rows:
+            for number, row in enumerate(rows, 1):
+                _sync_state["progress"] = f"Checking attachment {number} of {len(rows)} · {uploaded} uploaded"
                 p = Path(row["path"])
                 if not p.exists():
                     continue
@@ -375,6 +377,7 @@ def sync_up(*, include_files: bool = True) -> dict:
                              (str(p), drive_id, st.st_size, st.st_mtime))
                 conn.execute("UPDATE attachments SET drive_file_id=? WHERE id=?", (drive_id, row["id"]))
                 uploaded += 1
+        _sync_state["progress"] = "Finishing backup…"
         # Keep only the N most recent remote backups.
         keep = int(config.get_settings().get("backup_keep") or 10)
         remote = svc.files().list(q=f"'{backups}' in parents and trashed = false", orderBy="name desc",
@@ -389,7 +392,7 @@ def sync_up(*, include_files: bool = True) -> dict:
         _sync_state["error"] = str(e)
         raise
     finally:
-        _sync_state["running"] = False
+        _sync_state.update(running=False, progress="")
 
 
 def list_remote_backups() -> list[dict]:
@@ -443,14 +446,25 @@ def download_missing_files() -> dict:
 # Status + scheduler
 # ======================================================================================
 
+def backup_activity() -> dict:
+    return {"running": _sync_state["running"], "progress": _sync_state["progress"],
+            "last_sync_at": config.get_settings().get("last_drive_sync_at")}
+
+
 def status() -> dict:
     s = config.get_settings()
     candidates = [str(p) for p in config.google_drive_candidates()]
     api_connected = False
+    project_number = ""
     api_error = ""
     if _token_path().exists():
         try:
-            api_connected = _credentials() is not None
+            credentials = _credentials()
+            api_connected = credentials is not None
+            # Only the numeric project prefix is needed to compare OAuth clients.
+            prefix = (getattr(credentials, "client_id", "") or "").partition("-")[0]
+            if prefix.isdecimal():
+                project_number = prefix
         except Exception as e:
             api_error = str(e)
     return {
@@ -465,6 +479,7 @@ def status() -> dict:
         "api": {
             "client_secret": _client_secret_path().exists(),
             "connected": api_connected,
+            "project_number": project_number,
             "oauth": dict(_oauth_state),
             "sync": {k: v for k, v in _sync_state.items()},
             "auto_sync": s.get("drive_api_auto_sync"),

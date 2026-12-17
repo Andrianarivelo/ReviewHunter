@@ -128,13 +128,21 @@ form input,form textarea { width:100%; font-weight:400; }
 .top .drive-button {display:inline-flex;gap:7px;min-width:31px;color:var(--brand);font-weight:550}
 .drive-button.connected:before,.drive-button.stale:before {content:'';border-radius:50%;width:7px;height:7px;background:var(--brand)}
 .drive-button.stale:before {background:#e2903c}
-.sync-path {background:linear-gradient(112deg,#123832,#215449);color:#fff;border-radius:13px;padding:20px;text-align:center}
-.sync-path div {display:flex;align-items:center;margin:auto;justify-content:center;gap:10px}
-.sync-path i {width:clamp(20px,7vw,60px);height:1px;border-bottom:1px dashed #89b7aa}
-.sync-path div svg {width:25px;height:25px;stroke-width:1.55}
-.sync-path div svg:nth-child(3) {color:#ffd39e;width:36px;height:36px}
-.sync-path b {display:block;font:550 21px/1.3 "Source Serif 4",serif;margin:8px 0 3px;letter-spacing:-.4px}
-.sync-path span {color:#d2e7df;font-size:13px}
+.sync-status {background:linear-gradient(112deg,#123832,#215449);color:white;border-radius:13px;padding:2px 18px;margin-bottom:16px}
+.sync-status>div {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:15px 0}
+.sync-status>div+div {border-top:1px solid #ffffff30}
+.sync-status svg {color:#ffd39e;width:22px;height:22px}
+.sync-panel .sync-status small {margin-top:2px;color:#c9e6de;line-height:1.35}
+.sync-status span {font-weight:550;display:flex;align-items:center;gap:6px;border-radius:16px;padding:5px 10px;background:#ffffff20;font-size:12px;line-height:1.3}
+.sync-status span:before {content:'';flex:none;width:7px;height:7px;border-radius:50%;background:#c7dad5}
+.sync-status span.ok {background:#164335;color:#adf2cc}
+.sync-status span.ok:before {background:#5ce09a}
+.sync-status span.waiting {background:#554730;color:#ffe4b2}
+.sync-status span.waiting:before {background:#ffbf65}
+.sync-panel .alert {border-radius:8px;background:#f8e5d7;color:#823d1f;padding:10px 12px}
+.sync-help h3 {font:600 20px/1.2 "Source Serif 4",serif}
+.sync-help li+li {margin-top:6px}
+.sync-help ol {margin:8px 0 14px}
 .sync-panel p,.sync-panel small,.sync-panel ol {font-size:13px;line-height:1.55;color:var(--sub)}
 .sync-panel p b {color:var(--ink)}
 .sync-panel label {font-size:13px;font-weight:650;display:block;margin:10px 0 5px}
@@ -146,6 +154,6 @@ form input,form textarea { width:100%; font-weight:400; }
 .sync-panel dl {display:grid;grid-template-columns:1fr 2fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
 .sync-panel dt {color:var(--sub)}
 .sync-panel dd {margin:0;text-align:right;font-weight:550}
-@media(max-width:600px){.sync-path{padding:14px}.sync-path b{font-size:18px}.top .drive-button{position:relative}.drive-button.connected:before,.drive-button.stale:before{position:absolute;top:7px;right:4px;box-shadow:0 0 0 2px var(--paper)}}
+@media(max-width:600px){.sync-status{padding:2px 12px}.sync-status>div{grid-template-columns:minmax(0,1fr) auto;gap:6px;font-size:13px}.sync-status svg{display:none}.sync-status span{font-size:11px;padding:5px 7px}.sync-panel .sync-status small{font-size:11px}.top .drive-button{position:relative}.drive-button.connected:before,.drive-button.stale:before{position:absolute;top:7px;right:4px;box-shadow:0 0 0 2px var(--paper)}}
 dialog h2:focus {outline:none}
 .queue-notice {display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;padding:7px 12px;color:var(--brand);background:var(--hover);font-weight:600}

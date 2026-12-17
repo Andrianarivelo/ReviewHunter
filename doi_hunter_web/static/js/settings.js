@@ -11,7 +11,8 @@ window.settingsPart = function settingsPart() {
     styleUrl: '',
     drive: null,
     driveBusy: false,
-    webPdfs: true, webText: true, webPoll: null,
+    webPdfs: true, webText: true, webPoll: null, webBusy:false,
+    driveAccount:'', driveActivityRequest:0, driveAccountRequest:0, driveStatusError:'',
     driveWizard: { mode: '', step: 1, root: '', papersInDrive: true },
     backups: [],
     remoteBackups: [],
@@ -110,30 +111,61 @@ window.settingsPart = function settingsPart() {
 
     async loadDrive() {
       try {
-        this.drive = await api.get('/api/drive/status');
-        this.webPdfs = this.drive.web.pdfs;
-        this.webText = this.drive.web.text;
-        this.pollWebSync();
+        const status = await api.get('/api/drive/status');
+        if (!this.drive || status.web.enabled || this.drive.mode!==status.mode) {
+          this.webPdfs=status.web.pdfs;
+          this.webText=status.web.text;
+        }
+        this.drive = status;
+        this.driveStatusError='';
         if (!this.driveWizard.root && this.drive.desktop.candidates.length) this.driveWizard.root = this.drive.desktop.candidates[0];
-      } catch (e) { this.drive = null; }
+      } catch (e) { this.driveStatusError='Could not load Google Drive status. Try again.'; }
+    },
+    async monitorDrive() {
+      const request=++this.driveAccountRequest;
+      this.driveAccount='';
+      this.pollWebSync();
+      if (!this.drive?.api.connected) return;
+      try {
+        const {user}=await api.get('/api/drive/api/account');
+        if (request===this.driveAccountRequest) this.driveAccount=user?.emailAddress || user?.displayName || '';
+      } catch {
+        if (request===this.driveAccountRequest) this.driveAccount='Could not verify the account. Check your connection.';
+      }
     },
     pollWebSync() {
+      const request=++this.driveActivityRequest;
       clearTimeout(this.webPoll);
-      if (this.drive?.web?.busy) this.webPoll = setTimeout(async () => {
+      const visible=()=>this.dialog==='settings' && this.settingsTab==='sync' && this.drive;
+      if (!visible()) return;
+      const active=this.drive.web.busy || this.driveBusy || this.drive.api.sync.running;
+      this.webPoll=setTimeout(async()=>{
+        if (!visible()) return;
         try {
-          const web = await api.get('/api/drive/web');
-          if (this.drive) this.drive.web = web;
-          this.pollWebSync();
-        } catch { this.toast('Could not check web sync. Reopen Settings to retry.', 'error'); }
-      }, 1600);
+          const {web,backup}=await api.get('/api/drive/activity');
+          if (request!==this.driveActivityRequest || !visible()) return;
+          this.drive.web=web;
+          this.drive.api.sync=backup;
+          this.drive.api.last_sync_at=backup.last_sync_at;
+          this.driveStatusError='';
+        } catch { this.driveStatusError='Could not refresh Drive status. Retrying…'; }
+        if (request===this.driveActivityRequest) this.pollWebSync();
+      },active ? 1600 : 10000);
+    },
+    webStatus() {
+      const w=this.drive?.web;
+      if (!w?.enabled) return w?.folder ? 'Paused' : 'Off';
+      if (w.busy) return w.preparing ? 'Copying PDFs' : 'Syncing';
+      if (w.error) return 'Needs attention';
+      return w.checked ? 'Ready' : 'Starting';
     },
     async webSync(action) {
-      this.driveBusy = true;
+      this.webBusy = true;
       try {
         this.drive.web = await api.post('/api/drive/web/' + action, {pdfs:this.webPdfs, text:this.webText});
         this.pollWebSync();
       } catch (e) { this.toast(e.message, 'error'); }
-      finally { this.driveBusy = false; }
+      finally { this.webBusy = false; }
     },
     driveSummary() {
       const d = this.drive;
@@ -199,9 +231,11 @@ window.settingsPart = function settingsPart() {
     },
     async syncDriveApi() {
       this.driveBusy = true;
+      this.pollWebSync();
       try {
         const r = await api.post('/api/drive/api/sync');
-        this.toast(`Drive sync done: ${r.uploaded} uploaded, ${r.unchanged} unchanged, backup ${r.backup}`, 'ok', 7000);
+        if (r.ok) this.toast(`Drive backup complete · ${r.uploaded} uploaded · ${r.unchanged} unchanged`, 'ok', 7000);
+        else this.toast('A Drive backup is already running.', 'info');
         await this.loadDrive();
       } catch (e) { this.toast(e.message, 'error', 8000); }
       finally { this.driveBusy = false; }

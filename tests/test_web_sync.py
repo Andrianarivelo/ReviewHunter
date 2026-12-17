@@ -132,12 +132,18 @@ def test_private_api_folder_and_account_binding(desktop, monkeypatch):
     files.list.return_value.execute.return_value = {"files": []}
     web_sync.start(enable=True)
     assert not finish()["error"]
-    folder_request, pdf, manifest = [call.kwargs for call in files.create.call_args_list]
+    folder_request, manifest, pdf = [call.kwargs for call in files.create.call_args_list]
     assert "parents" not in folder_request["body"]
     assert pdf["body"]["parents"] == ["folder"]
     assert manifest["body"]["name"] == web_sync.MANIFEST
-    media = manifest["media_body"]
+    preview = manifest["media_body"]
+    first = json.loads(gzip.decompress(preview.getbytes(0, preview.size())))
+    assert first["sync"]["pdfsPending"] and first["papers"][0]["pdfs"] == []
+    media = files.update.call_args.kwargs["media_body"]
     payload = media.getbytes(0, media.size())
+    final = json.loads(gzip.decompress(payload))
+    assert not final["sync"]["pdfsPending"] and final["papers"][0]["pdfs"]
+    files.update.reset_mock()
     assert b"A paper" in gzip.decompress(payload)
     files.list.return_value.execute.return_value = {"files": [
         dict(folder, id="pdf", name=pdf["body"]["name"], size=pdf["media_body"].size()),

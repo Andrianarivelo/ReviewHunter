@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gzipSync} from 'node:zlib';
-import {AccessLost, driveSource, manifest, validate, validClient, decode} from '../drive.js';
+import {AccessLost, LibraryUnavailable, driveSource, manifest, validate, validClient, decode} from '../drive.js';
 
 const pdf = 'c'.repeat(64)+'.pdf';
 const paper = {id:7,title:'Sleep',abstract:'Study',journal:'Test',year:2025,doi:'',fulltext:'Results',
@@ -56,13 +56,14 @@ test('read-only Drive calls use bearer headers, private files and the selected p
   drive.close();
 });
 
-test('lost access, expiry and missing libraries end the session',async()=>{
-  for (const response of [new Response(null,{status:401}),Response.json({files:[]}),Response.json({files:[{...file,shared:true}]})]) {
-    const source=driveSource('fake',Date.now()+60000,async()=>response);
-    await assert.rejects(source.libraries(),AccessLost);
+test('a missing or shared library is distinct from expired Drive access',async()=>{
+  for (const response of [Response.json({files:[]}),Response.json({files:[{...file,shared:true}]})]) {
+    const source=driveSource('fake',Date.now()+60000,async()=>response.clone());
+    await assert.rejects(source.libraries(),LibraryUnavailable);
   }
+  await assert.rejects(driveSource('fake',Date.now()+60000,async()=>new Response(null,{status:401})).libraries(),AccessLost);
   await assert.rejects(driveSource('fake',0).libraries(),AccessLost);
-})
+});
 
 test('folder mode sends changes to a private, app-created inbox in My Drive',async()=>{
   let posts=0;

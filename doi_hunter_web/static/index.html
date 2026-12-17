@@ -1577,13 +1577,28 @@
         </section>
 
         <!-- Sync -->
-        <section x-show="settingsTab==='sync'" class="space-y-5">
-          <div class="card p-4 flex items-center gap-3">
-            <span class="status-dot" :class="driveSummary().tone === 'ok' ? 'on' : (driveSummary().tone === 'warn' ? 'warn' : 'idle')"></span>
-            <div><div class="font-semibold text-sm" x-text="driveSummary().label"></div>
-              <div class="text-xs text-ink-500" x-text="drive ? `Library files: ${drive.papers_dir}` : ''"></div></div>
-            <button x-show="drive && drive.mode !== 'none'" @click="disableDrive()" class="ml-auto action-secondary h-8 px-3 text-xs">Stop using Drive</button>
+        <section x-show="settingsTab==='sync'" class="space-y-5"
+          x-effect="if (dialog==='settings' && settingsTab==='sync' && drive) $nextTick(()=>monitorDrive())">
+          <div class="card drive-overview" aria-label="Connection status" role="status">
+            <div class="drive-step">
+              <span class="status-dot" :class="driveSummary().tone === 'ok' ? 'on' : (driveSummary().tone === 'warn' ? 'warn' : 'idle')"></span>
+              <div>
+                <div class="font-semibold text-sm" x-text="driveSummary().label+(driveSummary().tone==='ok'?' · Connected':'')"></div>
+                <div class="text-xs text-ink-500" x-show="drive?.mode==='api' && drive?.api.connected" x-text="driveAccount"></div>
+                <div class="text-xs text-ink-500" x-show="drive?.mode==='api' && drive?.api.project_number" x-text="'Google Cloud project '+drive?.api.project_number"></div>
+                <div class="text-xs text-ink-500" x-show="drive?.mode!=='api'" x-text="drive?.papers_dir"></div>
+              </div>
+            </div>
+            <button type="button" class="drive-step drive-step-link" x-show="drive?.web" @click="$refs.webSetup.scrollIntoView({block:'center',behavior:'smooth'}); $refs.webSetup.focus({preventScroll:true})">
+              <span class="status-dot" :class="drive?.web?.error || !drive?.web?.enabled ? 'warn' : 'on'"></span>
+              <span>
+                <b class="block text-sm" x-text="'Web library · '+webStatus()"></b>
+                <span class="text-xs text-ink-500" x-text="drive?.web?.enabled ? (drive.web.error?'Check sync settings':'Checks every 2 minutes') : 'Enable web sync below'"></span>
+              </span>
+            </button>
+            <button x-show="drive && drive.mode !== 'none'" @click="disableDrive()" :disabled="webBusy || driveBusy" class="action-secondary h-8 px-3 text-xs">Stop using Drive</button>
           </div>
+          <div class="text-sm" role="alert" x-show="driveStatusError"><span x-text="driveStatusError"></span> <button class="text-accent-600" @click="loadDrive()">Retry</button></div>
 
           <div class="grid md:grid-cols-2 gap-3" x-show="drive">
             <!-- Desktop mode card -->
@@ -1616,20 +1631,21 @@
               <div class="text-xs space-y-1">
                 <div :class="drive?.api.client_secret ? 'text-emerald-600' : 'text-ink-400'" x-text="drive?.api.client_secret ? '\u2713 OAuth client configured' : '\u2715 OAuth client missing'"></div>
                 <div :class="drive?.api.connected ? 'text-emerald-600' : 'text-ink-400'" x-text="drive?.api.connected ? '\u2713 Google account connected' : '\u2715 Not connected'"></div>
-                <div x-show="drive?.api.last_sync_at" class="text-ink-500" x-text="`Last sync: ${drive?.api.last_sync_at}`"></div>
+                <div x-show="drive?.api.last_sync_at" class="text-ink-500" x-text="drive?.api.last_sync_at?'Last Drive backup · '+new Date(drive.api.last_sync_at).toLocaleString():''"></div>
+                <div role="status" x-show="drive?.api.sync.running" x-text="drive?.api.sync.progress"></div>
               </div>
               <div class="flex flex-wrap gap-2 pt-1">
                 <button x-show="!drive?.api.connected" @click="driveWizard.mode='api'; driveWizard.step = drive?.api.client_secret ? 3 : 1" class="action-primary h-8 px-3 text-xs">Set up...</button>
                 <template x-if="drive?.api.connected">
                   <div class="flex flex-wrap gap-2">
-                    <button @click="syncDriveApi()" :disabled="driveBusy" class="action-primary h-8 px-3 text-xs" x-text="driveBusy ? 'Syncing...' : 'Sync now'"></button>
+                    <button @click="syncDriveApi()" :disabled="driveBusy || drive.api.sync.running" class="action-secondary h-8 px-3 text-xs" x-text="drive.api.sync.running ? 'Backing up…' : 'Back up to Drive'"></button>
                     <button @click="pullDriveFiles()" :disabled="driveBusy" class="action-secondary h-8 px-3 text-xs">Download missing files</button>
                     <button @click="loadRemoteBackups()" class="action-secondary h-8 px-3 text-xs">Drive backups</button>
                     <button @click="disconnectDriveApi()" class="action-secondary h-8 px-3 text-xs">Disconnect</button>
                   </div>
                 </template>
               </div>
-              <label x-show="drive?.api.connected" class="set-row text-xs"><input type="checkbox" :checked="settings.drive_api_auto_sync" @change="saveSetting('drive_api_auto_sync', $event.target.checked)" class="rounded"><span>Sync automatically at the backup interval</span></label>
+              <label x-show="drive?.api.connected" class="set-row text-xs"><input type="checkbox" :checked="settings.drive_api_auto_sync" @change="saveSetting('drive_api_auto_sync', $event.target.checked)" class="rounded"><span>Back up to Drive automatically at the backup interval</span></label>
               <div x-show="driveWizard.mode==='api'" class="pt-2 space-y-2 border-t border-ink-200 dark:border-ink-800 text-xs leading-relaxed">
                 <ol class="list-decimal pl-4 space-y-1.5 text-ink-600 dark:text-ink-300">
                   <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener" class="text-accent-600">Google Cloud Console</a> and create a project (any name, e.g. ReviewHunter).</li>
@@ -1651,22 +1667,25 @@
             </div>
           </div>
 
-          <div class="card p-4 space-y-3" x-show="drive?.web">
+          <div class="card p-4 space-y-3 web-setup" tabindex="-1" x-ref="webSetup" x-show="drive?.web">
             <div class="flex items-center gap-2">
               <span class="status-dot" :class="drive?.web?.error ? 'warn' : drive?.web?.enabled ? 'on' : 'idle'"></span>
               <span class="font-semibold">Web library</span>
-              <span class="type-pill" x-text="drive?.web?.enabled ? 'Every 2 minutes' : 'Off'"></span>
+              <span class="type-pill" x-text="webStatus()"></span>
               <a class="ml-auto text-accent-600 text-xs" href="https://andrianarivelo.com/ReviewHunter/#drive" target="_blank" rel="noopener">Open ReviewHunter online</a>
             </div>
-            <p class="text-xs text-ink-500 leading-relaxed">Two-way sync for your papers and Insights. While ReviewHunter is running, it sends active papers, abstracts, collections, tags, stars and web notes to a separate folder in My Drive. It applies web edits automatically, including moves to Trash. Other notes and settings stay out of this copy.</p>
+            <p x-show="drive?.mode!=='none' && !drive?.web?.enabled" class="web-setup-note">Drive backups are separate. Click <b>Enable web sync</b> to open your papers and Insights online. You can start while a backup runs.</p>
+            <p class="text-xs text-ink-500 leading-relaxed">Every two minutes while running, ReviewHunter syncs papers, abstracts, collections, tags, stars and web notes through a private folder in My Drive. Web edits apply automatically, including moves to Trash. Other notes and settings stay on desktop.</p>
             <p x-show="drive?.mode==='none'" class="text-xs text-ink-500">First set up a Google Drive connection above. Use your private My Drive root for folder mode.</p>
             <template x-if="drive?.web && drive.mode!=='none'">
               <div class="text-xs space-y-2">
+                <p role="status" x-show="drive.mode==='api' && !drive.api.connected">Reconnect your Google account above to enable web sync.</p>
                 <div class="flex flex-wrap gap-3">
                   <label class="set-row"><input type="checkbox" class="rounded" x-model="webPdfs" :disabled="drive.web.enabled">Copy attached PDFs</label>
                   <label class="set-row"><input type="checkbox" class="rounded" x-model="webText" :disabled="drive.web.enabled">Include indexed text for Insights</label>
                 </div>
                 <p class="text-ink-500 leading-relaxed">Use a private My Drive root. Anyone with access to the web and inbox folders could read papers or submit edits. PDF copies use extra space. Pausing leaves the folders and pending changes in Drive.</p>
+                <p class="web-setup-note" role="status" x-show="drive.web.enabled && drive.web.checked && !drive.web.error" x-text="drive.mode==='desktop'?'Web library saved. Wait for Drive for desktop to finish uploading, then check the website.':drive.web.preparing?'Papers are ready online. PDF copies will follow.':'Web library ready. Open ReviewHunter online with this Google account.'"></p>
                 <div class="font-medium" x-show="drive.web.folder" x-text="drive.web.folder"></div>
                 <p x-show="drive.web.checked" x-text="drive.web.checked ? drive.web.count+(drive.web.count===1?' paper':' papers')+' · '+drive.web.copies+' PDFs · Last checked '+new Date(drive.web.checked).toLocaleString() : ''"></p>
                 <p x-show="drive.web.missing" x-text="drive.web.missing+' unavailable PDF files skipped. Check the original files.'"></p>
@@ -1682,8 +1701,8 @@
                 <p x-show="drive.web.busy" role="status" x-text="drive.web.progress || 'Starting…'"></p>
                 <p x-show="drive.web.error" role="alert" class="text-red-600" x-text="drive.web.error"></p>
                 <div class="flex flex-wrap items-center gap-2">
-                  <button class="action-primary h-8 px-3 text-xs" @click="webSync(drive.web.enabled?'sync':'enable')" :disabled="driveBusy || drive.web.busy" x-text="drive.web.enabled ? 'Sync now' : 'Enable web sync'"></button>
-                  <button class="action-secondary h-8 px-3 text-xs" x-show="drive.web.enabled" @click="webSync('pause')" :disabled="driveBusy">Pause</button>
+                  <button class="action-primary h-8 px-3 text-xs" @click="webSync(drive.web.enabled?'sync':'enable')" :disabled="webBusy || drive.web.busy || (drive.mode==='api' && !drive.api.connected)" x-text="drive.web.busy ? 'Syncing…' : drive.web.enabled ? 'Sync now' : 'Enable web sync'"></button>
+                  <button class="action-secondary h-8 px-3 text-xs" x-show="drive.web.enabled" @click="webSync('pause')" :disabled="webBusy">Pause</button>
                   <a class="text-accent-600 ml-1" href="https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#desktop-sync" target="_blank" rel="noopener">Set up Google sign-in</a>
                 </div>
               </div>

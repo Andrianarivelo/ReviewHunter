@@ -6,6 +6,13 @@ const pdfName = /^[a-f0-9]{64}\.pdf$/;
 const maxBytes = 128 * 1024 * 1024;
 export const validClient = id => /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(id);
 export class AccessLost extends Error {}
+export class LibraryUnavailable extends Error {
+  constructor(message='',folder='',latestPdf='') {
+    super(message);
+    this.folder=folder;
+    this.latestPdf=latestPdf;
+  }
+}
 const invalid = () => new Error('Invalid web library. Run Sync now on desktop and try again.');
 
 export function validate(data) {
@@ -84,13 +91,13 @@ export async function authorize(id, mode) {
   });
 }
 
-const noLibrary = 'No private web library found. Check the Google account and connection type, enable Web library on desktop and wait for Drive to finish syncing.';
-
 export function driveSource(token, expires, request=fetch) {
   const controller = new AbortController();
   async function get(path, params, upload=null) {
     if (Date.now()>=expires) throw new AccessLost('Session expired. Sign in again.');
-    const res = await request((upload?'https://www.googleapis.com/upload/drive/v3/files':google+path)+'?'+new URLSearchParams(params), {
+    const url = upload ? 'https://www.googleapis.com/upload/drive/v3/files' :
+      path==='about' ? 'https://www.googleapis.com/drive/v3/about' : google+path;
+    const res = await request(url+'?'+new URLSearchParams(params), {
       ...(upload?{method:'POST',body:upload}:{}),
       headers:{Authorization:'Bearer '+token}, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
       signal:AbortSignal.any([controller.signal,AbortSignal.timeout(90000)]),
@@ -104,7 +111,7 @@ export function driveSource(token, expires, request=fetch) {
     if (parent && !safeId.test(parent)) throw invalid();
     const q = `name = '${name}' and trashed = false and 'me' in owners` + (parent?` and '${parent}' in parents`:'');
     const files = [];
-    let pageToken = '';
+    let pageToken = '', excluded=false;
     do {
       const res = await get('',{q,spaces:'drive',pageSize:'100',...(pageToken?{pageToken}:{}),
         fields:'nextPageToken,files(id,parents,modifiedTime,version,ownedByMe,shared)'});
@@ -113,10 +120,26 @@ export function driveSource(token, expires, request=fetch) {
         const folder = f.parents?.[0];
         if (f.ownedByMe && f.shared===false && f.id && safeId.test(f.id) && folder && safeId.test(folder)
             && (!parent || parent===folder)) files.push({...f,folder});
+        else excluded=true;
       }
       pageToken = result.nextPageToken || '';
     } while (pageToken);
+    if (!files.length && name===manifest && excluded)
+      throw new LibraryUnavailable('A library was found but its private ownership could not be verified. Check sharing and ownership in My Drive.');
     return files;
+  }
+  // Earlier desktop builds upload every PDF before the library file. Distinguish
+  // a visible private folder from a missing project or account without opening PDFs.
+  async function waitingForManifest() {
+    const q=`name contains 'ReviewHunter Web ' and mimeType = 'application/vnd.google-apps.folder' and 'me' in owners and trashed=false`;
+    const result=await (await get('',{q,fields:'files(id,name,ownedByMe,shared)'})).json();
+    const folders=(result.files || []).filter(f=>f.ownedByMe && f.shared===false && f.id && safeId.test(f.id)
+      && /^ReviewHunter Web [a-f0-9]{12}$/.test(f.name));
+    if (folders.length!==1) return new LibraryUnavailable();
+    const folder=folders[0];
+    const query=`'${folder.id}' in parents and mimeType = 'application/pdf' and trashed=false`;
+    const pdf=await (await get('',{q:query,fields:'files(createdTime)',orderBy:'createdTime desc',pageSize:'1'})).json();
+    return new LibraryUnavailable('',folder.name,pdf.files?.[0]?.createdTime);
   }
   async function create(metadata, body) {
     const boundary='reviewhunter-'+crypto.randomUUID();
@@ -151,9 +174,13 @@ export function driveSource(token, expires, request=fetch) {
       await create({name,parents:[parent]},body);
     },
     expires, close:()=>{controller.abort(); token='';},
+    async account() {
+      const {user}=await (await get('about',{fields:'user(emailAddress,displayName)'})).json();
+      return user?.emailAddress || user?.displayName || '';
+    },
     async libraries() {
       const files = await find(manifest);
-      if (!files.length) throw new AccessLost(noLibrary);
+      if (!files.length) throw await waitingForManifest();
       return Promise.all(files.map(async f=>{
         let label = 'Google Drive';
         if (files.length>1) {
@@ -186,7 +213,10 @@ export async function folderSource() {
     async libraries() {
       let file;
       try { file = await (await folder.getFileHandle(manifest)).getFile(); }
-      catch { throw new AccessLost('Choose the ReviewHunter Web folder inside My Drive after the first sync.'); }
+      catch (e) {
+        if (e.name==='NotFoundError') throw new LibraryUnavailable('Select the ReviewHunter Web folder in My Drive after desktop sync starts.');
+        throw new AccessLost('Folder access lost. Open the synced folder again.');
+      }
       return [{key:folder.name, label:folder.name, modified:file.lastModified,
         version:file.lastModified+':'+file.size, read:()=>decode(file.stream())}];
     },

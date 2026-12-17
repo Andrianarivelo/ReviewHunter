@@ -1061,6 +1061,11 @@ class WebSyncIn(BaseModel):
     text: bool = True
 
 
+@router.get("/drive/activity")
+def drive_activity() -> dict:
+    return {"web": web_sync.status(), "backup": gdrive.backup_activity()}
+
+
 @router.get("/drive/web")
 def web_status() -> dict:
     return web_sync.status()

@@ -18,7 +18,7 @@
 
 1. Back up your library. If your desktop app has no **Web library** card, [download the current desktop source with installers](https://github.com/Andrianarivelo/ReviewHunter/archive/refs/heads/main.zip) and extract it. Run `Install-ReviewHunter.bat` on Windows, `Install ReviewHunter.command` on macOS, or `bash install.sh` on Linux from that folder. Restart ReviewHunter.
 2. Open **Settings → Google Drive & Backup**. Choose one connection below. Use your own Google account and keep all sync folders private.
-3. In **Web library**, choose whether to include attached PDFs and indexed text. Click **Enable web sync**. Wait for the first paper count. If using Drive for desktop, also wait for Google Drive to finish uploading. Use **Sync now** for an immediate check. You can leave the separate backup schedule unchanged.
+3. In **Web library**, choose whether to include attached PDFs and indexed text. Click **Enable web sync**. Wait for the first paper count. If using Drive for desktop, also wait for Google Drive to finish uploading. Use **Sync now** in the Web library card for an immediate check. **Back up to Drive** creates backups independently. It does not activate the web library. The current desktop publishes papers before uploading PDF copies, so you can read them during the first upload.
 
 | Desktop connection | Choose this on the website | Google access |
 | --- | --- | --- |
@@ -51,6 +51,8 @@ Site owners can optionally set the GitHub Actions **repository variable** `REVIE
 - **Pause** stops desktop updates. Pending web edits can still arrive and will be processed when resumed. Sync is separate from backups. The private `ReviewHunter Web …` folder holds the current compressed library and optional PDF copies. In folder mode, Google sign-in also creates `ReviewHunter Inbox …` at the My Drive root on the first edit. Previous PDF copies and signed change files remain in Drive, including after a paper is trashed. To retire a library, finish pending changes, pause, disconnect clients and remove its folders from Drive yourself.
 
 ### Troubleshooting
+
+If Google Drive shows **Connected** but Web library shows **Waiting for desktop**, open the desktop **Web library** card and enable it. The site checks every 15 seconds while this panel is open. **Folder found** means the web folder exists but its private library file is not available yet. Earlier desktop versions send PDF copies first. Keep the desktop app running and look for the latest PDF time on the web. **Check now** repeats the search without asking you to sign in again.
 
 If sign-in fails, check the exact JavaScript origin, test user and Drive API project. For a missing library, verify that both sides use the same connection type and account, and the folder and files belong to you and are unshared. A standalone CSV export or a desktop backup cannot serve as a sync library. After changing Google accounts, disconnect the desktop API and explicitly enable web sync again. If a browser still shows the old interface, close older tabs and reopen the site after the service worker updates.
 

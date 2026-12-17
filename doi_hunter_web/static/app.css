@@ -499,3 +499,12 @@ body { font-feature-settings: "cv11", "ss01"; letter-spacing: -.003em; backgroun
 .welcome-card span { font-size: 11.5px; line-height: 1.4; color: rgb(120, 127, 148); }
 .welcome-hint { font-size: 11px !important; margin-top: 1.1rem !important; }
 @media (prefers-reduced-motion: reduce) { .welcome-card, .item-row.row-flash { transition: none; animation: none; } }
+
+/* Keep backup status and the independently enabled web library visible together. */
+.drive-overview { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:14px 16px; }
+.drive-step { display:flex; align-items:center; gap:12px; flex:1 1 175px; min-width:0; overflow-wrap:anywhere; text-align:left; }
+.drive-step .status-dot { flex-shrink:0; }
+.drive-step-link { padding:8px 12px; background:rgba(34,146,197,.07); border-radius:9px; }
+.drive-step-link:hover { background:rgba(34,146,197,.14); }
+.web-setup:focus-visible { outline:2px solid #269fd6; }
+.web-setup-note { font-size:13px; padding:10px 12px; line-height:1.55; border-left:3px solid #239cd0; border-radius:4px; background:rgba(34,146,197,.09); }

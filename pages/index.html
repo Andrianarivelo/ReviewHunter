@@ -28,7 +28,7 @@
           <icon name="library-big"></icon><span x-text="libraryName"></span><icon name="chevrons-up-down"></icon>
         </button>
         <div class="mode-menu" x-show="modeMenu">
-          <button @click="show('drive')"><icon name="cloud"></icon><span x-text="mirror?'Manage sync':'Connect Drive'"></span></button>
+          <button @click="show('drive')"><icon name="cloud"></icon><span x-text="driveStatus()"></span></button>
           <button @click="switchMode()"><span x-text="mirror?'Disconnect':demo?'My library':'Sample library'"></span><icon name="arrow-right"></icon></button>
           <p x-text="mirror?'Changes sync through Google Drive.':demo?'Your saved papers stay in this browser.':'Explore open papers on sleep and memory.'"></p>
         </div>
@@ -57,8 +57,8 @@
         <button class="hamburger" aria-label="Open menu" @click="menu=true"><icon name="menu"></icon></button>
         <label class="search"><icon name="search"></icon><input x-ref="search" type="search" aria-label="Search papers" placeholder="Search papers, authors, keywords…" :value="query" @input="search($event.target.value)"><kbd>Ctrl K</kbd></label>
         <span class="space"></span>
-        <button class="security drive-button" :class="{connected:mirror,stale:driveError}" @click="show('drive')" :aria-label="mirror?'Manage Drive sync':'Connect Drive'" :title="driveError || (mirror?'Last checked '+driveChecked:'Connect Drive')">
-          <icon name="cloud"></icon><span x-text="driveError?'Check Drive':mirror?(syncing?'Checking…':'Desktop sync'):'Connect Drive'"></span>
+        <button class="security drive-button" :class="{connected:mirror,stale:driveError || (driveSession && !mirror)}" @click="show('drive')" :aria-label="driveSession?'Manage Drive sync':'Connect Drive'" :title="driveStatus()+(mirror?' · Last checked '+driveChecked:'')">
+          <icon name="cloud"></icon><span x-text="driveStatus()"></span>
         </button>
         <button class="square" :aria-label="dark?'Light mode':'Dark mode'" @click="theme()"><span x-show="!dark"><icon name="moon"></icon></span><span x-show="dark"><icon name="sun"></icon></span></button>
         <button class="primary" @click="add"><icon name="plus"></icon>Add papers</button>
@@ -102,16 +102,25 @@
     <aside x-ref="rail" class="evidence" x-show="insight.selected" role="dialog" aria-label="Evidence explorer">
       <!-- evidence -->
     </aside>
-    <dialog x-ref="dialog" @cancel.prevent="hide" @click.self="hide" aria-labelledby="modal-heading">
+    <dialog id="library-dialog" @cancel.prevent="hide" @click.self="hide" aria-labelledby="modal-heading">
       <div class="dialog-body">
         <button class="square close" aria-label="Close" @click="hide"><icon name="x"></icon></button>
         <h2 tabindex="-1" id="modal-heading" x-text="({add:'Add papers',edit:'Edit paper',paper:'Paper details',remove:'Remove paper?',about:'Library settings',drive:'Desktop sync'})[modal]"></h2>
         <template x-if="modal==='drive'">
           <div class="sync-panel">
-            <section class="sync-path">
-              <div aria-hidden="true"><icon name="monitor"></icon><i></i><icon name="cloud"></icon><i></i><icon name="smartphone"></icon></div>
-              <b x-text="mirror ? paperCount(remote.length)+' from your desktop' : 'Your research, wherever you read'"></b>
-              <span x-text="mirror ? 'Two-way sync · Checks every minute' : 'Open your papers, PDFs and Insights on this device.'"></span>
+            <section class="sync-status" role="status" aria-label="Connection status">
+              <div>
+                <icon name="cloud"></icon>
+                <div><b x-text="driveSession==='local'?'Synced folder':'Google Drive'"></b>
+                  <small x-show="driveAccount" x-text="driveAccount"></small>
+                </div>
+                <span :class="{ok:driveSession}" x-text="driveSession?'Connected':syncing?'Connecting…':'Not connected'"></span>
+              </div>
+              <div>
+                <icon name="library-big"></icon>
+                <div><b>Web library</b><small x-show="driveSearched && !mirror" x-text="'Last search · '+driveSearched"></small></div>
+                <span :class="{ok:mirror && !driveError, waiting:driveSession && (!mirror || driveError)}" x-text="libraryStatus()"></span>
+              </div>
             </section>
             <p class="alert" role="alert" x-show="driveError" x-text="driveError"></p>
             <template x-if="mirror">
@@ -121,7 +130,8 @@
                   <dt>Last change</dt><dd x-text="driveUpdated"></dd>
                   <dt>Last checked</dt><dd x-text="driveChecked"></dd>
                 </dl>
-                <p>Web edits go to Drive immediately. Keep ReviewHunter running on desktop to apply them and send updates. Reconnect after reloading or when Google sign-in expires.</p>
+                <p x-show="pdfsPending" class="callout">Your library is ready. Desktop is still preparing the PDF copies. They’ll appear here after upload.</p>
+                <p>Checks for changes every minute. Web edits go to Drive immediately. Keep ReviewHunter running on desktop to apply them and send updates. Reconnect after reloading or when Google sign-in expires.</p>
                 <p x-show="pendingEdits" x-text="pendingEdits+' change sets waiting for desktop. Pending previews last until reload.'"></p>
                 <p x-show="syncConflict">A web change could not be applied. Review the saved edit on desktop under Google Drive &amp; Backup → Web library.</p>
                 <div class="actions">
@@ -138,9 +148,36 @@
                 </template>
               </div>
             </template>
-            <template x-if="!mirror && !driveChoices.length">
+            <template x-if="driveSession && !mirror">
               <div>
-                <p>On desktop, open <b>Settings → Google Drive &amp; Backup</b>. Connect Drive, then enable <b>Web library</b>.</p>
+                <template x-if="!driveChoices.length">
+                  <div class="sync-help">
+                    <h3 x-text="waitingFolder?'Waiting for the library file':syncing && !driveSearched?'Looking for your library…':'Waiting for the web library'"></h3>
+                    <div x-show="waitingFolder">
+                      <p>Found <b x-text="waitingFolder"></b> in Drive. Earlier desktop versions copy the PDFs first. Keep ReviewHunter running and check <b>Web library</b> on desktop for progress or errors.</p>
+                      <small x-show="latestPdf" x-text="'Latest PDF in Drive · '+latestPdf"></small>
+                    </div>
+                    <div x-show="!waitingFolder">
+                      <p>Drive backups and web sync are separate. On your computer, open <b>Settings → Google Drive &amp; Backup</b>.</p>
+                      <p>In <b>Web library</b>, click <b>Enable web sync</b>. If the button is dimmed, let the current backup finish. Wait for the paper count.</p>
+                    </div>
+                    <p>Leave this panel open. We’ll check every 15 seconds and open your library when it’s ready.</p>
+                    <details x-show="driveSession==='google'">
+                      <summary>Already see a paper count on desktop?</summary>
+                      <p>Compare the Google accounts on both devices. Your web connection uses <b x-text="driveMode==='api'?'Google Drive API':'Google Drive for desktop'"></b>. Choose the same connection as on desktop.</p>
+                      <p x-show="driveMode==='api'">Both OAuth clients must belong to Google Cloud project <b x-text="driveClient.trim().split('-')[0]"></b>. The project number is the part before the first dash in each client ID.</p>
+                      <p x-show="driveMode==='folder'">Wait for Drive for desktop to finish uploading the ReviewHunter Web folder.</p>
+                      <p>Keep the web folder private and owned by this account. Only a private library can be opened here.</p>
+                    </details>
+                    <button class="primary login" @click="refreshDrive()" :disabled="syncing"><icon name="refresh-cw"></icon>Check now</button>
+                  </div>
+                </template>
+                <button class="secondary login" @click="disconnected()" x-text="driveSession==='local'?'Choose another folder':'Disconnect or change account'"></button>
+              </div>
+            </template>
+            <template x-if="!mirror && !driveSession">
+              <div>
+                <p>On desktop, go to <b>Settings → Google Drive &amp; Backup → Web library</b>. Click <b>Enable web sync</b> to make your papers and Insights available here.</p>
                 <label for="drive-mode">Desktop connection</label>
                 <select id="drive-mode" x-model="driveMode" :disabled="syncing">
                   <option value="api">Google Drive API</option>
@@ -163,11 +200,11 @@
                 <small>The browser remembers the public client ID, connection type and pending receipt IDs. The app keeps your desktop data and Google token in this tab’s memory. Disconnect when finished.</small>
               </div>
             </template>
-            <p x-show="syncing" role="status">Connecting to your library…</p>
+
           </div>
         </template>
         <template x-if="modal==='about'"><div class="about">
-          <button class="secondary" @click="show('drive')"><icon name="cloud"></icon><span x-text="mirror?'Manage Drive sync':'Connect desktop library'"></span></button>
+          <button class="secondary" @click="show('drive')"><icon name="cloud"></icon><span x-text="driveSession?'Manage Drive sync':'Connect desktop library'"></span></button>
           <h3>My library</h3>
           <p>My library saves papers, notes and PDFs in this browser on this device. Clearing site data removes them. Other sites on the same origin can access this storage.</p>
           <button class="primary" @click="hide(); switchMode()" x-text="mirror?'Disconnect desktop':demo?'Open My library':'Explore the sample library'"></button>

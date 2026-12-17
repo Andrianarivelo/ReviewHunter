@@ -169,13 +169,15 @@ window.reviewApp = () => ({
   show(name) {
     this.menu=false; this.modeMenu=false; this.warning='';
     this.modal=name;
-    if (!this.$refs.dialog.open) this.$refs.dialog.showModal();
-    this.$nextTick(()=>this.$refs.dialog.querySelector('h2')?.focus());
+    if (name==='drive' && this.driveSession && !this.mirror && !this.driveChoices.length) this.refreshDrive();
+    const dialog=document.getElementById('library-dialog');
+    if (!dialog.open) dialog.showModal();
+    this.$nextTick(()=>dialog.querySelector('h2')?.focus());
   },
   hide() {
     if (this.busy || this.sending) return;
-    if (this.modal==='drive' && !this.mirror) this.closeSource();
-    this.$refs.dialog.close(); this.modal='';
+    if (this.modal==='drive' && !this.driveSession) this.closeSource();
+    document.getElementById('library-dialog').close(); this.modal='';
     this.current=null;
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   },

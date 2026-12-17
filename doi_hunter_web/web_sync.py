@@ -1,8 +1,8 @@
 """Opt-in, two-way desktop library sync for ReviewHunter on GitHub Pages.
 
 The local state (including the destination binding and file cache) is separate
-from settings and backups. Only the allowlisted library and PDF copies leave
-the computer. A manifest is committed last, never a live database.
+from settings and backups. The first snapshot can be read while PDFs upload.
+Only the final manifest references the completed PDF copies.
 """
 from __future__ import annotations
 
@@ -79,6 +79,7 @@ def status():
         review = web_edits.conflicts()
     return {"conflicts": review, "invalid": state.get("invalid", 0), **{k: state.get(k) for k in ("folder", "checked", "count", "copies", "missing", "error")},
             "enabled": bool(state.get("enabled")), "busy": busy, "progress": _progress,
+            "preparing": bool(state.get("preparing")),
             "pdfs": state.get("pdfs", True), "text": state.get("text", True)}
 
 
@@ -245,7 +246,9 @@ class DriveAPI:
         item = self.entries.get(MANIFEST)
         media = MediaIoBaseUpload(io.BytesIO(payload), mimetype="application/gzip", resumable=True)
         if not item:
-            self.files.create(body={"name": MANIFEST, "parents": [self.parent]}, media_body=media).execute()
+            created = self.files.create(body={"name": MANIFEST, "parents": [self.parent]},
+                                        media_body=media, fields="id,md5Checksum").execute()
+            self.entries[MANIFEST] = created
         elif item.get("md5Checksum") != hashlib.md5(payload, usedforsecurity=False).hexdigest():
             self.files.update(fileId=item["id"], media_body=media).execute()
 
@@ -275,6 +278,21 @@ def _check(state):
         raise SyncError("Drive settings changed or sync was paused. Check the destination before resuming.")
 
 
+def _snapshot(target, state, papers, receipts, *, preparing=False):
+    data = {"format": 1, "papers": list(papers.values()), "sync": {
+        "key": state["key"], "inbox": state["inbox"], "pdfs": state["pdfs"], "text": state["text"],
+        "mode": "api" if state["destination"] == "api" else "folder",
+        "pdfsPending": preparing, "receipts": receipts}}
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(payload) > MAX_BYTES:
+        raise SyncError("Library exceeds 128 MiB. Turn off indexed text and retry.")
+    compressed = gzip.compress(payload, compresslevel=4, mtime=0)
+    _check(state)
+    target.commit(compressed, state)
+    state.update(count=len(papers), preparing=preparing, error="",
+                 checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
 def _publish(state, on_change):
     global _progress
     _check(state)
@@ -297,6 +315,13 @@ def _publish(state, on_change):
     papers, paths = _library(state["text"])
     copies, missing = set(), 0
     if state["pdfs"]:
+        if not state.get("checked") and any(paths.values()):
+            # Make the library discoverable even if a PDF upload fails. Later
+            # runs keep the previous complete snapshot until the next is ready.
+            _progress = "Sending papers and Insights…"
+            _snapshot(target, state, papers, receipts, preparing=True)
+            state.update(copies=0, missing=0)
+            _save(state)
         for index, (key, files) in enumerate(paths.items(), 1):
             _progress = f"Checking PDFs · {index} of {len(paths)} papers"
             for filename in dict.fromkeys(files):
@@ -319,18 +344,8 @@ def _publish(state, on_change):
                 if name not in papers[key]["pdfs"]:
                     papers[key]["pdfs"].append(name)
     _progress = "Updating web library…"
-    data = {"format": 1, "papers": list(papers.values()), "sync": {
-        "key": state["key"], "inbox": state["inbox"], "pdfs": state["pdfs"], "text": state["text"],
-        "mode": "api" if state["destination"] == "api" else "folder",
-        "receipts": receipts}}
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
-    if len(payload) > MAX_BYTES:
-        raise SyncError("Library exceeds 128 MiB. Turn off indexed text and retry.")
-    compressed = gzip.compress(payload, compresslevel=4, mtime=0)
-    _check(state)
-    target.commit(compressed, state)
-    state.update(count=len(papers), copies=len(copies), missing=missing, error="",
-                 checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    _snapshot(target, state, papers, receipts)
+    state.update(copies=len(copies), missing=missing)
 
 
 def _run(state, on_change):
