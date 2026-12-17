@@ -19,7 +19,9 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
-  const url = request.url === base ? base + 'index.html' : request.url;
+  // A bookmark fragment chooses an Insight locally, using the same cached shell.
+  const resource = request.url.split('#',1)[0];
+  const url = resource === base ? base + 'index.html' : resource;
   if (!urls.includes(url)) return;
   event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(url)) || fetch(request)));
 });
