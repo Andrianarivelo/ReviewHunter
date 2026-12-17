@@ -78,7 +78,13 @@ window.reviewApp = () => ({
     this.sidebar();
     this.ready = true;
     this.initSync();
-    await this.openInsight('overview');
+    // Public links identify a view only. Library IDs and search terms stay local.
+    const linkedView=()=>this.insightKinds.find(v=>location.hash==='#insights/'+v.id)?.id;
+    window.addEventListener('hashchange',()=>{
+      if (linkedView()) this.openInsight(linkedView());
+      else if (location.hash==='#drive') this.show('drive');
+    });
+    await this.openInsight(linkedView()||'overview');
     this.$watch('insight.selected', value => {
       if (value) this.$nextTick(()=>this.$refs.rail.querySelector('button')?.focus());
     });

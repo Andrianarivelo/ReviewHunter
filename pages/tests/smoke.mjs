@@ -64,7 +64,10 @@ try {
     else assert.equal(JSON.parse(bytes).table[0][3],'cosine_similarity');
     await page.setViewportSize({width:1280,height:800});
   }
-  await open('Topic trends');
+  await page.goto(page.url()+'#insights/trends');
+  await page.reload();
+  await page.locator('.rs-band:visible').first().waitFor();
+  await page.evaluate(()=>history.replaceState(null,'',location.pathname));
   await switchTo('Share');
   await switchTo('Title words');
   await switchTo('Rising');

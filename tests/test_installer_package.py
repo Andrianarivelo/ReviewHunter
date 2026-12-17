@@ -35,7 +35,7 @@ REQUIRED_FILES = (
     "doi_hunter_web/static/js/analysis_views.js",
     "doi_hunter_web/static/js/insights.js", "doi_hunter_web/static/index.html",
     "doi_hunter_web/static/insights.css", "doi_hunter_web/static/workspace.css",
-    "doi_hunter_web/static/js/profile.js", "doi_hunter_web/server.py",
+    "doi_hunter_web/static/js/profile.js", "doi_hunter_web/static/js/research.js", "doi_hunter_web/server.py",
     "browser_extension/manifest.json", "browser_extension/src/core/pdf.js",
     "browser_extension/src/core/save.js", "browser_extension/src/core/handoff.js",
     "browser_extension/src/core/shadow.js", "browser_extension/src/shared/identifiers.js",
