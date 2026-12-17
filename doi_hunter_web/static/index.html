@@ -1651,6 +1651,45 @@
             </div>
           </div>
 
+          <div class="card p-4 space-y-3" x-show="drive?.web">
+            <div class="flex items-center gap-2">
+              <span class="status-dot" :class="drive?.web?.error ? 'warn' : drive?.web?.enabled ? 'on' : 'idle'"></span>
+              <span class="font-semibold">Web library</span>
+              <span class="type-pill" x-text="drive?.web?.enabled ? 'Every 2 minutes' : 'Off'"></span>
+              <a class="ml-auto text-accent-600 text-xs" href="https://andrianarivelo.com/ReviewHunter/#drive" target="_blank" rel="noopener">Open ReviewHunter online</a>
+            </div>
+            <p class="text-xs text-ink-500 leading-relaxed">Two-way sync for your papers and Insights. While ReviewHunter is running, it sends active papers, abstracts, collections, tags, stars and web notes to a separate folder in My Drive. It applies web edits automatically, including moves to Trash. Other notes and settings stay out of this copy.</p>
+            <p x-show="drive?.mode==='none'" class="text-xs text-ink-500">First set up a Google Drive connection above. Use your private My Drive root for folder mode.</p>
+            <template x-if="drive?.web && drive.mode!=='none'">
+              <div class="text-xs space-y-2">
+                <div class="flex flex-wrap gap-3">
+                  <label class="set-row"><input type="checkbox" class="rounded" x-model="webPdfs" :disabled="drive.web.enabled">Copy attached PDFs</label>
+                  <label class="set-row"><input type="checkbox" class="rounded" x-model="webText" :disabled="drive.web.enabled">Include indexed text for Insights</label>
+                </div>
+                <p class="text-ink-500 leading-relaxed">Use a private My Drive root. Anyone with access to the web and inbox folders could read papers or submit edits. PDF copies use extra space. Pausing leaves the folders and pending changes in Drive.</p>
+                <div class="font-medium" x-show="drive.web.folder" x-text="drive.web.folder"></div>
+                <p x-show="drive.web.checked" x-text="drive.web.checked ? drive.web.count+(drive.web.count===1?' paper':' papers')+' · '+drive.web.copies+' PDFs · Last checked '+new Date(drive.web.checked).toLocaleString() : ''"></p>
+                <p x-show="drive.web.missing" x-text="drive.web.missing+' unavailable PDF files skipped. Check the original files.'"></p>
+                <p role="alert" x-show="drive.web.invalid">A web edit could not be authenticated. Check for incomplete files in Drive.</p>
+                <template x-for="c in drive.web.conflicts" :key="c.batch">
+                  <details class="card p-3">
+                    <summary class="cursor-pointer font-semibold">Review a conflicting web edit</summary>
+                    <p class="my-2">Desktop kept the existing data. Copy any changes you want to keep before marking this reviewed.</p>
+                    <pre class="whitespace-pre-wrap break-words max-h-48 overflow-auto" x-text="c.review"></pre>
+                    <button class="action-secondary h-8 px-3 text-xs" @click="webSync('reviewed/'+c.batch)">Mark reviewed</button>
+                  </details>
+                </template>
+                <p x-show="drive.web.busy" role="status" x-text="drive.web.progress || 'Starting…'"></p>
+                <p x-show="drive.web.error" role="alert" class="text-red-600" x-text="drive.web.error"></p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button class="action-primary h-8 px-3 text-xs" @click="webSync(drive.web.enabled?'sync':'enable')" :disabled="driveBusy || drive.web.busy" x-text="drive.web.enabled ? 'Sync now' : 'Enable web sync'"></button>
+                  <button class="action-secondary h-8 px-3 text-xs" x-show="drive.web.enabled" @click="webSync('pause')" :disabled="driveBusy">Pause</button>
+                  <a class="text-accent-600 ml-1" href="https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#desktop-sync" target="_blank" rel="noopener">Set up Google sign-in</a>
+                </div>
+              </div>
+            </template>
+          </div>
+
           <h4 class="set-h">Automatic backups</h4>
           <div class="flex flex-wrap items-center gap-3 text-sm">
             Every <select :value="settings.backup_interval_hours" @change="saveSetting('backup_interval_hours', Number($event.target.value))" class="dlg-input !w-auto">

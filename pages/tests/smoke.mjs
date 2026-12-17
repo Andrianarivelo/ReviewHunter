@@ -1,3 +1,4 @@
+import {driveSmoke} from './drive-smoke.mjs';
 // Exercise a real project subpath with no API server and without outside services.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -54,6 +55,8 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.locator('.rh-trend').waitFor();
   assert.ok(await page.locator('.insight-view').evaluate(el=>el.clientWidth===el.scrollWidth));
+  page.setDefaultTimeout(9000);
+  await driveSmoke(page, button);
   assert.deepEqual(errors,[]);
   console.log('Passed subpath, offline, storage, Insights and narrow viewport checks');
 } finally {

@@ -11,6 +11,7 @@ window.settingsPart = function settingsPart() {
     styleUrl: '',
     drive: null,
     driveBusy: false,
+    webPdfs: true, webText: true, webPoll: null,
     driveWizard: { mode: '', step: 1, root: '', papersInDrive: true },
     backups: [],
     remoteBackups: [],
@@ -110,8 +111,29 @@ window.settingsPart = function settingsPart() {
     async loadDrive() {
       try {
         this.drive = await api.get('/api/drive/status');
+        this.webPdfs = this.drive.web.pdfs;
+        this.webText = this.drive.web.text;
+        this.pollWebSync();
         if (!this.driveWizard.root && this.drive.desktop.candidates.length) this.driveWizard.root = this.drive.desktop.candidates[0];
       } catch (e) { this.drive = null; }
+    },
+    pollWebSync() {
+      clearTimeout(this.webPoll);
+      if (this.drive?.web?.busy) this.webPoll = setTimeout(async () => {
+        try {
+          const web = await api.get('/api/drive/web');
+          if (this.drive) this.drive.web = web;
+          this.pollWebSync();
+        } catch { this.toast('Could not check web sync. Reopen Settings to retry.', 'error'); }
+      }, 1600);
+    },
+    async webSync(action) {
+      this.driveBusy = true;
+      try {
+        this.drive.web = await api.post('/api/drive/web/' + action, {pdfs:this.webPdfs, text:this.webText});
+        this.pollWebSync();
+      } catch (e) { this.toast(e.message, 'error'); }
+      finally { this.driveBusy = false; }
     },
     driveSummary() {
       const d = this.drive;

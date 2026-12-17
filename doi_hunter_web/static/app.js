@@ -210,6 +210,13 @@ function app() {
               this.zotero.running = false;
               this.onZoteroEvent(m);
               break;
+            case 'web_sync':
+              scheduleRefresh();
+              if (this.virtual === 'graph') this.loadInsight();
+              if (this.dialog === 'settings' && this.settingsTab === 'sync') this.loadDrive();
+              if (m.conflicts) this.toast('Review conflicting web edits in Google Drive & Backup.', 'error', 8500);
+              else this.toast('Web library changes applied.', 'ok');
+              break;
             case 'library_changed':
               scheduleRefresh();
               if (this.dialog === 'settings' && this.settingsTab === 'shared') this.loadShared();

@@ -31,6 +31,8 @@ jobs:
           cache-dependency-path: pages/package-lock.json
       - run: npm ci --ignore-scripts && npm test && npm run build && npm run smoke
         working-directory: pages
+        env:
+          REVIEWHUNTER_GOOGLE_CLIENT_ID: ${{ vars.REVIEWHUNTER_GOOGLE_CLIENT_ID }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pages/dist

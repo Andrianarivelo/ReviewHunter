@@ -7,8 +7,52 @@
 - Import BibTeX, RIS, JSON (including CSL JSON), PDF or CSV. CSV needs a `title` column. Optional columns include `authors`, `year`, `journal`, `doi`, `abstract`, `keywords`, `collections` and `note`. Separate names and collection labels with semicolons. Duplicate DOIs and matching title/year combinations are skipped.
 - DOI lookup sends the requested identifier to Crossref. It requires a connection. Local PDF extraction uses PDF.js. Image-only scans need OCR. Verify the title and authors after import.
 - Open a paper to edit it, write notes, copy the reference or see the PDF. Choose **Library settings → Export JSON** for a portable copy of metadata, notes and extracted text. Retain the original PDF files separately.
-- IndexedDB storage belongs to this browser profile and site origin. Other scripts served from that origin can access it. Clearing site data, private browsing or storage eviction can remove it. There is no account, cloud sync, or automatic access to the desktop database.
+- IndexedDB storage belongs to this browser profile and site origin. Other scripts served from that origin can access it. Clearing site data, private browsing or storage eviction can remove it. Desktop sync is optional and opens a separate library.
 - The service worker caches only the built app and public sample. Let the first online visit finish caching before going offline. After deployment, close older app tabs and reopen to use the new version.
+
+## Desktop sync
+
+**Use one desktop as the library owner.** It sends a private copy to Google Drive, receives edits from other devices and checks for changes every two minutes while running. The web app checks once a minute while visible and when you return to it. Google Drive may take longer to transfer files. You can read the last synced copy while the desktop is off. New web edits wait in Drive until the desktop runs again.
+
+### 1. Enable the desktop library
+
+1. Back up your library. If your desktop app has no **Web library** card, [download the current desktop source with installers](https://github.com/Andrianarivelo/ReviewHunter/archive/refs/heads/main.zip) and extract it. Run `Install-ReviewHunter.bat` on Windows, `Install ReviewHunter.command` on macOS, or `bash install.sh` on Linux from that folder. Restart ReviewHunter.
+2. Open **Settings → Google Drive & Backup**. Choose one connection below. Use your own Google account and keep all sync folders private.
+3. In **Web library**, choose whether to include attached PDFs and indexed text. Click **Enable web sync**. Wait for the first paper count. If using Drive for desktop, also wait for Google Drive to finish uploading. Use **Sync now** for an immediate check. You can leave the separate backup schedule unchanged.
+
+| Desktop connection | Choose this on the website | Google access |
+| --- | --- | --- |
+| **Google Drive API** | Google Drive API | `drive.file` allows read and write access to files associated with the app. Create the desktop and web OAuth clients in **the same Google Cloud project**. This option limits access to app files. |
+| **Google Drive for desktop** | Google Drive for desktop | Set the desktop folder to the **root of your private My Drive**. The web app needs `drive.readonly` to find desktop-created files, which grants read access to all of Drive. It also needs `drive.file` to create its own inbox for web edits. Google classifies broad Drive read access as a restricted scope. |
+| A computer with the synced folder already mounted | Open a synced folder instead | In a browser with directory access, select the `ReviewHunter Web …` folder and allow read and write access. No web OAuth client needed. Skip step 2. |
+
+### 2. Set up Google sign-in once
+
+1. In [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com), select your project and enable the **Google Drive API**.
+2. Set up **Google Auth Platform**. For personal use in testing, add your Google account under [Audience → Test users](https://console.cloud.google.com/auth/audience). Under **Data access**, enable the scopes in the table for your connection. Workspace administrators can restrict these permissions.
+3. In [Clients](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**. Under **Authorized JavaScript origins** add `https://andrianarivelo.com` with no path or trailing slash. If you host your own copy, use the exact origin shown in the app. The web app uses a popup and needs no redirect URI.
+4. Copy the **public client ID** ending in `.apps.googleusercontent.com`. Keep the desktop JSON, client secrets, tokens and your private folder contents out of GitHub and the web form.
+
+### 3. Connect on a phone or another computer
+
+Open [Desktop sync](https://andrianarivelo.com/ReviewHunter/#drive) or choose **Connect Drive**. Select the connection from step 1, paste the public Web client ID and click **Connect with Google**. Allow popups and choose the same account. If several private libraries are found, select the folder shown on desktop.
+
+The browser remembers your public client ID, connection type and pending receipt IDs. Google authorization stays in memory. Reconnect after reloading or when the access token expires. **Disconnect** leaves your Google account signed in to Google and returns to your browser library. Revoke app access in your [Google account](https://myaccount.google.com/connections) if needed. On a shared computer, close any Drive PDF tabs and sign out of Google as well.
+
+Site owners can optionally set the GitHub Actions **repository variable** `REVIEWHUNTER_GOOGLE_CLIENT_ID` to a public Web client ID and rerun **ReviewHunter Pages** to prefill the field. This value becomes public in the bundle.
+
+### What changes in each direction
+
+- All active papers, authors, dates, journals, abstracts, identifiers, stars, collection paths, keywords and tags feed the web view. The eight Insights are recomputed on the device. Indexed text improves text-based views. PDFs open on demand.
+- From the connected web library, add papers or PDFs, edit metadata, assign collections, star papers, write web notes and move papers to desktop Trash. A web note is a dedicated child note on desktop. Edits to that note return as plain text. Other notes, private annotations, unrelated attachments, credentials and settings stay outside the web copy. Existing desktop tags and subjects contribute to analysis separately from editable keywords. The separate browser **My library** stays local.
+- The web app sends a signed change file when you save. Pending changes appear in the current tab. Wait for desktop confirmation before editing that paper again. Other devices receive confirmed changes on their next check. Keep both sync folders private. A person with access to the snapshot and inbox can submit edits.
+- If the paper changed in the meantime, the desktop keeps its copy and saves the proposed change for review under **Web library**. A conflicting batch is rejected as a unit. Copy any wanted edits before choosing **Mark reviewed**. With Drive for desktop, local software cannot verify the cloud sharing permissions. Do not select a shared directory.
+- Web imports allow up to 100 papers and a 32 MiB encoded change file at once, with up to 16 MiB per PDF. Use the desktop for larger files. The uncompressed snapshot limit is 128 MiB. If it is too large, pause sync, deselect indexed text and enable it again.
+- **Pause** stops desktop updates. Pending web edits can still arrive and will be processed when resumed. Sync is separate from backups. The private `ReviewHunter Web …` folder holds the current compressed library and optional PDF copies. In folder mode, Google sign-in also creates `ReviewHunter Inbox …` at the My Drive root on the first edit. Previous PDF copies and signed change files remain in Drive, including after a paper is trashed. To retire a library, finish pending changes, pause, disconnect clients and remove its folders from Drive yourself.
+
+### Troubleshooting
+
+If sign-in fails, check the exact JavaScript origin, test user and Drive API project. For a missing library, verify that both sides use the same connection type and account, and the folder and files belong to you and are unshared. A standalone CSV export or a desktop backup cannot serve as a sync library. After changing Google accounts, disconnect the desktop API and explicitly enable web sync again. If a browser still shows the old interface, close older tabs and reopen the site after the service worker updates.
 
 ## What runs where
 
@@ -16,7 +60,7 @@ GitHub Pages serves static assets. GitHub Actions tests and redeploys them after
 
 Overview, Timeline, Authors and Journals use the same JavaScript aggregation on desktop and web. For Concepts, Words, Goals and Methodology, a dedicated worker runs the desktop analysis modules in self-hosted Pyodide. Each text analysis is capped at 2,000 papers, with an independent cap for comparisons. Counts, word patterns and inferred research aims need to be interpreted against the available text. A detected method is a cue to read the source.
 
-The desktop edition also offers nested collections, advanced bibliography styles, annotation, PDF retrieval, browser and Word integration, shared libraries and Drive backups. The two editions have separate storage.
+The desktop edition also offers nested collections, advanced bibliography styles, annotation, PDF retrieval, browser and Word integration, shared libraries and Drive backups. The desktop database remains on the desktop.
 
 ## Sample sources
 
@@ -38,4 +82,4 @@ npm run smoke
 python -m http.server 3000 --directory dist
 ```
 
-Set `CHROME_BIN` if Chrome is outside the standard Linux paths. The smoke test serves the distribution under `/ReviewHunter/` and tests browser storage, imports, offline operation, all eight views and a mobile viewport. Do not serve the repository root. The build copies only allowlisted assets to `dist/`. The GitHub Pages source must be **GitHub Actions**. The workflow can also be started manually on `main` to redeploy.
+Set `CHROME_BIN` if Chrome is outside the standard Linux paths. The smoke test serves the distribution under `/ReviewHunter/` and tests browser storage, imports, offline operation, all eight views a mobile viewport and two-way sync using simulated Google responses. Do not serve the repository root. The build copies only allowlisted assets to `dist/`. The GitHub Pages source must be **GitHub Actions**. The workflow can also be started manually on `main` to redeploy.

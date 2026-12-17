@@ -123,3 +123,29 @@ form input,form textarea { width:100%; font-weight:400; }
 }
 @media(min-width:601px) { .nav-end .mobile-theme { display:none; } }
 @media(max-width:600px) { .search input::placeholder { text-overflow:ellipsis; } }
+
+.mode-menu button + button {margin-top:5px}
+.top .drive-button {display:inline-flex;gap:7px;min-width:31px;color:var(--brand);font-weight:550}
+.drive-button.connected:before,.drive-button.stale:before {content:'';border-radius:50%;width:7px;height:7px;background:var(--brand)}
+.drive-button.stale:before {background:#e2903c}
+.sync-path {background:linear-gradient(112deg,#123832,#215449);color:#fff;border-radius:13px;padding:20px;text-align:center}
+.sync-path div {display:flex;align-items:center;margin:auto;justify-content:center;gap:10px}
+.sync-path i {width:clamp(20px,7vw,60px);height:1px;border-bottom:1px dashed #89b7aa}
+.sync-path div svg {width:25px;height:25px;stroke-width:1.55}
+.sync-path div svg:nth-child(3) {color:#ffd39e;width:36px;height:36px}
+.sync-path b {display:block;font:550 21px/1.3 "Source Serif 4",serif;margin:8px 0 3px;letter-spacing:-.4px}
+.sync-path span {color:#d2e7df;font-size:13px}
+.sync-panel p,.sync-panel small,.sync-panel ol {font-size:13px;line-height:1.55;color:var(--sub)}
+.sync-panel p b {color:var(--ink)}
+.sync-panel label {font-size:13px;font-weight:650;display:block;margin:10px 0 5px}
+.sync-panel input,.sync-panel select {width:100%;border-radius:8px;padding:9px 11px;background:var(--base);border:1px solid var(--border);font:inherit}
+.sync-panel .scope,.sync-panel small {font-size:12px;display:block;margin-top:8px}
+.sync-panel summary {cursor:pointer;color:var(--brand);font-size:13px;margin:9px 0 5px;font-weight:550}
+.sync-panel ol {padding-left:20px}
+.sync-panel .login {width:100%;margin-top:10px;min-height:40px}
+.sync-panel dl {display:grid;grid-template-columns:1fr 2fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.sync-panel dt {color:var(--sub)}
+.sync-panel dd {margin:0;text-align:right;font-weight:550}
+@media(max-width:600px){.sync-path{padding:14px}.sync-path b{font-size:18px}.top .drive-button{position:relative}.drive-button.connected:before,.drive-button.stale:before{position:absolute;top:7px;right:4px;box-shadow:0 0 0 2px var(--paper)}}
+dialog h2:focus {outline:none}
+.queue-notice {display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;padding:7px 12px;color:var(--brand);background:var(--hover);font-weight:600}

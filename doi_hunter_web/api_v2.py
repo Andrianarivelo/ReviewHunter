@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from . import __version__, transport
-from . import catalog, config, duplicates, formats, fulltext, gdrive, identifiers, zotero_import
+from . import catalog, config, duplicates, formats, fulltext, gdrive, identifiers, web_edits, web_sync, zotero_import
 from .csl import item_to_csl
 from .db import get_conn
 
@@ -1053,7 +1053,43 @@ def report(ids: Optional[str] = None, collection_id: Optional[int] = None, tag: 
 
 @router.get("/drive/status")
 def drive_status() -> dict:
-    return gdrive.status()
+    return {**gdrive.status(), "web": web_sync.status()}
+
+
+class WebSyncIn(BaseModel):
+    pdfs: bool = True
+    text: bool = True
+
+
+@router.get("/drive/web")
+def web_status() -> dict:
+    return web_sync.status()
+
+
+@router.post("/drive/web/enable")
+def web_enable(body: WebSyncIn, request: Request) -> dict:
+    try:
+        return web_sync.start(enable=True, pdfs=body.pdfs, text=body.text,
+                              on_change=lambda data: _publish(request, "web_sync", data))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/drive/web/sync")
+def web_publish(request: Request) -> dict:
+    return web_sync.start(on_change=lambda data: _publish(request, "web_sync", data))
+
+
+@router.post("/drive/web/reviewed/{batch}")
+def web_reviewed(batch: str) -> dict:
+    web_edits.setup()
+    web_edits.reviewed(batch)
+    return web_sync.status()
+
+
+@router.post("/drive/web/pause")
+def web_pause() -> dict:
+    return web_sync.pause()
 
 
 @router.post("/drive/desktop/install")
@@ -1071,8 +1107,9 @@ def drive_enable(body: DesktopEnableIn) -> dict:
 
 @router.post("/drive/disable")
 def drive_disable() -> dict:
+    web_sync.pause()
     config.update_settings({"drive_mode": "none"})
-    return gdrive.status()
+    return drive_status()
 
 
 @router.post("/drive/api/client-secret")
@@ -1093,6 +1130,8 @@ def drive_connect() -> dict:
 
 @router.post("/drive/api/disconnect")
 def drive_disconnect() -> dict:
+    if config.get_settings().get("drive_mode") == "api":
+        web_sync.pause(reset=True)
     return gdrive.disconnect_api()
 
 

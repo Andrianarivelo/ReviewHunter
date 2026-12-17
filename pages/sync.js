@@ -1,0 +1,198 @@
+import {addition,change,preview,sign} from './edits.js';
+import {AccessLost, authorize, folderSource, validClient} from './drive.js';
+
+const localKey = 'reviewhunter-google';
+const configID = typeof GOOGLE_WEB_CLIENT !== 'undefined' ? GOOGLE_WEB_CLIENT : '';
+const time = value => new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+
+export function syncControls() {
+  let source, expiryTimer, refreshTimer, generation=0, version='', folder='';
+  let saved, sync, desktop=[], queued=new Map();
+  function track() {
+    try { localStorage.setItem(sync.inbox,JSON.stringify([...queued.keys()])); } catch {}
+  }
+  try { saved = JSON.parse(localStorage.getItem(localKey)); } catch {}
+  return {
+    sending:false, pendingEdits:0, syncConflict:false, mirror:false, remote:[], syncing:false, driveError:'', driveChecked:'', driveUpdated:'', driveLabel:'',
+    driveClient:saved?.client || configID, driveMode:saved?.mode==='folder'?'folder':'api',
+    canPick:!!window.showDirectoryPicker, origin:location.origin, driveChoices:[], driveWaiting:false,
+    driveReady() { return validClient(this.driveClient.trim()); },
+    initSync() {
+      const refresh = () => {
+        if (this.mirror && !document.hidden && !this.syncing) this.refreshDrive();
+      };
+      document.addEventListener('visibilitychange',refresh);
+      window.addEventListener('online',refresh);
+      window.addEventListener('pagehide',()=>{ if (source) this.disconnected(); });
+      if (location.hash==='#drive') this.show('drive');
+    },
+    async connectDrive(local=false) {
+      if (this.syncing || this.mirror) return;
+      this.closeSource();
+      this.driveError=''; this.syncing=true;
+      const run = generation;
+      try {
+        const client = this.driveClient.trim();
+        const session = local ? await folderSource() : await authorize(client,this.driveMode);
+        if (run!==generation) { session.close(); return; }
+        source = session;
+        if (!local) {
+          try { localStorage.setItem(localKey,JSON.stringify({client,mode:this.driveMode})); } catch {}
+          expiryTimer = setTimeout(()=>this.disconnected('Session expired. Sign in again.'),session.expires-Date.now());
+        }
+      } catch(e) {
+        if (run===generation && e.name!=='AbortError') this.driveError=e.message;
+        return;
+      } finally { if (run===generation) this.syncing=false; }
+      return this.refreshDrive();
+    },
+    async refreshDrive(choice='') {
+      if (!source || this.syncing || this.sending) return;
+      const run = generation;
+      this.syncing=true;
+      try {
+        const choices = await source.libraries();
+        if (run!==generation) return;
+        const key = choice || folder;
+        if (!key && choices.length>1) {
+          this.driveChoices=choices.map(c=>({key:c.key,label:c.label+' · '+time(c.modified)}));
+          return;
+        }
+        const item = key ? choices.find(c=>c.key===key) : choices[0];
+        if (!item || choices.filter(c=>c.key===item.key).length!==1)
+          throw new AccessLost('The selected web library is missing or duplicated. Check the folder and reconnect.');
+        if (version!==item.version) {
+          const copy = await item.read();
+          if (run!==generation || this.sending) return;
+          const initial = !this.mirror;
+          sync=copy.sync; desktop=copy.papers;
+          try {
+            for (const id of JSON.parse(localStorage.getItem(sync.inbox)||'[]'))
+              if (!queued.has(id) && /^[a-f0-9]{32}$/.test(id)) queued.set(id,{changes:[]});
+          } catch {}
+          for (const id of queued.keys()) {
+            const result=sync.receipts[id];
+            if (!result) continue;
+            queued.delete(id);
+            if (result==='conflict') this.syncConflict=true;
+            else if (!initial) this.toast('Desktop applied your changes.');
+          }
+          track();
+          this.pendingEdits=queued.size;
+          this.applyMirror(preview(desktop,queued.values()));
+          folder=item.key; version=item.version;
+          this.driveLabel=item.label; this.driveUpdated=time(item.modified);
+          this.driveChoices=[];
+          if (initial) {
+            this.hide();
+            refreshTimer=setInterval(()=>{
+              if (!document.hidden && navigator.onLine) this.refreshDrive();
+            },60000);
+            this.toast('Desktop connected · '+this.paperCount(papers.length));
+          }
+        }
+        this.driveError=''; this.driveChecked=time(Date.now());
+      } catch (e) {
+        if (run!==generation) return;
+        if (e instanceof AccessLost || !this.mirror) this.disconnected(e.message);
+        else this.driveError='Showing the last copy. '+e.message;
+      } finally { if (run===generation) this.syncing=false; }
+    },
+    async sendEdits(paper, next, entries=null) {
+      if (!sync || this.sending || this.syncing) throw new Error('Sync in progress. Try again in a moment.');
+      if (paper?.waiting) throw new Error('Wait for the desktop to apply this edit.');
+      const run=generation;
+      this.sending=true;
+      try {
+        const changes=entries?await Promise.all(entries.map(p=>addition(p,sync))):[change(paper,next)];
+        if (changes[0].action==='edit' && !Object.keys(changes[0].values).length) return;
+        const batch=await sign(sync,changes);
+        if (run!==generation) throw new Error('Session ended. Reconnect and try again.');
+        await source.write(folder,sync,batch.name,batch.body);
+        if (run!==generation) return;
+        // Keep only the preview in memory. Persist random receipt IDs for reloads.
+        queued.set(batch.id,{entries,changes:changes.map(({pdf,text,...op})=>op)});
+        track();
+        this.pendingEdits=queued.size;
+        this.applyMirror(preview(desktop,queued.values()));
+        this.toast('Sent to Drive · Waiting for desktop');
+      } finally { if (run===generation) this.sending=false; }
+    },
+    applyMirror(papers) {
+      const first = !this.mirror;
+      const collection = this.virtual==='collection' && this.pageName;
+      const scope = this.insightCollectionIds().map(id=>this.collections.find(c=>c.id===id)?.name);
+      const current = this.current?.id;
+      this.remote=papers; this.mirror=true; this.sidebar();
+      if (first) {
+        this.resetLibrary();
+        return;
+      }
+      if (this.modal==='paper') {
+        this.current=papers.find(p=>p.id===current);
+        if (!this.current) this.hide();
+      }
+      const idOf = name=>this.collections.find(c=>c.name===name)?.id;
+      if (collection) {
+        if (idOf(collection)) this.selectedCollectionId=idOf(collection);
+        else this.navigate('all');
+      }
+      if (this.virtual==='graph') {
+        const s=this.insight;
+        s.collectionPicker=false;
+        if (scope.length) {
+          s.collectionIds=scope.map(idOf).filter(Boolean);
+          s.scope=s.collectionIds.length?'collections':'all';
+        }
+        s.data={}; s.svg=''; s.profileHTML=''; s.actions=[];
+        this.loadInsight();
+      }
+    },
+    resetLibrary() {
+      this.cancelAnalysis();
+      this.navigate('all');
+      this.insight=window.insightsPart().insight;
+      this.current=null;
+      this.sidebar();
+      if (this.items.length) this.openInsight('overview');
+    },
+    closeSource() {
+      generation++;
+      clearInterval(refreshTimer); clearTimeout(expiryTimer);
+      source?.close(); source=null; folder=''; version='';
+      this.syncing=false; this.driveWaiting=false; this.driveChoices=[];
+      sync=null; desktop=[]; queued.clear(); this.pendingEdits=0; this.syncConflict=false; this.sending=false;
+    },
+    disconnected(error='') {
+      this.closeSource();
+      this.driveError=error; this.driveChecked=''; this.driveUpdated=''; this.driveLabel='';
+      if (this.mirror) {
+        this.busy=false; this.form=this.blankForm(); this.fileCollection=''; this.identifier='';
+        this.mirror=false; this.remote=[];
+        if (this.modal) this.hide();
+        this.resetLibrary();
+        if (error) this.show('drive');
+        else this.toast('Desktop disconnected');
+      }
+    },
+    async drivePDF(name) {
+      if (!this.mirror || this.driveWaiting) return;
+      const run=generation, tab=window.open('about:blank','_blank');
+      if (!tab) { this.warning='Allow pop-ups to open PDFs.'; return; }
+      tab.opener=null;
+      this.driveWaiting=true; this.warning='';
+      try {
+        const url = await source.pdf(folder,name);
+        if (run===generation) tab.location.replace(url);
+        else tab.close();
+        if (url.startsWith('blob:')) setTimeout(()=>URL.revokeObjectURL(url),60000);
+      } catch (e) {
+        tab.close();
+        if (run===generation) {
+          if (e instanceof AccessLost) this.disconnected(e.message);
+          else this.warning=e.message;
+        }
+      } finally { if (run===generation) this.driveWaiting=false; }
+    },
+  };
+}

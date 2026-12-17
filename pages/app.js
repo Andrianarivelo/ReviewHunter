@@ -1,3 +1,4 @@
+import {syncControls} from './sync.js';
 import {createStore,get,set} from 'idb-keyval';
 import {normalize,parseText,readPDF,uniqueItems,fetchDOI,selectScope} from './library.js';
 
@@ -41,14 +42,14 @@ function download(content, name) {
 }
 
 window.reviewApp = () => ({
-  ...window.insightsPart(), normalizePaper: normalize,
+  ...window.insightsPart(), ...syncControls(), blankForm:blank, cancelAnalysis:stopAnalysis, normalizePaper: normalize,
   dark:false, ready:false, menu:false, modeMenu:false, modal:'', busy:false, message:'', warning:'',
   virtual:'graph', note:{open:false}, selectedAuthor:null, tagFilter:[], includeSub:false,
   demo:true, samples:[], personal:[], collections:[], facets:{authors:[]}, allTags:[],
   selectedCollectionId:null, query:'', order:'newest', shown:40, current:null, form:blank(), tab:'file', identifier:'',
   revision:0, localError:'', fileCollection:'',
-  get items() { return this.demo ? this.samples : this.personal; },
-  get libraryName() { return this.demo ? 'Sample library' : 'My library'; },
+  get items() { return this.mirror ? this.remote : this.demo ? this.samples : this.personal; },
+  get libraryName() { return this.mirror ? 'Desktop library' : this.demo ? 'Sample library' : 'My library'; },
   get pageName() {
     if (this.virtual==='graph') return this.insightTitle();
     if (this.virtual==='collection') return this.collections.find(c=>c.id===this.selectedCollectionId)?.name;
@@ -76,6 +77,7 @@ window.reviewApp = () => ({
     if (this.demo) await this.loadSample();
     this.sidebar();
     this.ready = true;
+    this.initSync();
     await this.openInsight('overview');
     this.$watch('insight.selected', value => {
       if (value) this.$nextTick(()=>this.$refs.rail.querySelector('button')?.focus());
@@ -137,6 +139,7 @@ window.reviewApp = () => ({
     return save();
   },
   async switchMode() {
+    if (this.mirror) return this.disconnected();
     this.modeMenu=false;
     const target = !this.demo;
     if (target) await this.loadSample();
@@ -170,7 +173,8 @@ window.reviewApp = () => ({
     this.$nextTick(()=>this.$refs.dialog.querySelector('h2')?.focus());
   },
   hide() {
-    if (this.busy) return;
+    if (this.busy || this.sending) return;
+    if (this.modal==='drive' && !this.mirror) this.closeSource();
     this.$refs.dialog.close(); this.modal='';
     this.current=null;
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
@@ -186,13 +190,13 @@ window.reviewApp = () => ({
   },
   add() {
     this.current=null; this.form=blank(); this.identifier='';this.tab='file';
-    this.fileCollection = !this.demo && this.virtual==='collection' ? this.pageName : '';
+    this.fileCollection = (this.mirror || !this.demo) && this.virtual==='collection' ? this.pageName : '';
     this.form.collections = this.fileCollection;
     this.show('add');
   },
   edit() {
     const p = raw(this.current);
-    this.form = {...p,authors:p.authors.join('; '), keywords:p.keywords.join('; '), collections:p.collections.join('; ')};
+    this.form = {...p,authors:p.authors.join('; '), keywords:(p.ownKeywords||p.keywords).join('; '), collections:p.collections.join('; ')};
     this.show('edit');
   },
   async operation(fn) {
@@ -204,11 +208,17 @@ window.reviewApp = () => ({
     this.hide();
   },
   async saveBatch(records) {
-    const current = raw(this.personal);
+    if (!this.busy) return;
+    const current = raw(this.mirror?this.remote:this.personal);
     const added = uniqueItems(current,records);
-    if (!added.length) throw new Error('These references are already in My library.');
+    if (!added.length) throw new Error('These references are already in your library.');
     const extra = this.fileCollection.split(';').map(s=>s.trim()).filter(Boolean);
     const entries = added.map(p=>({...p, id:crypto.randomUUID(),collections:distinct([...p.collections,...extra])}));
+    if (this.mirror) {
+      await this.sendEdits(null,null,entries);
+      this.navigate('all');
+      return;
+    }
     await this.persist([...entries,...current],false);
     this.navigate('all');
     this.toast(`Saved ${added.length} to My library` + (added.length===records.length?'':` · skipped ${records.length-added.length} duplicates`));
@@ -228,6 +238,15 @@ window.reviewApp = () => ({
     await this.operation(async()=>{
       if (this.modal==='edit') {
         const p = normalize(raw(this.form));
+        if (this.mirror) {
+          const before=raw(this.current);
+          // Preserve exact desktop values for untouched fields, including commas in keywords.
+          for (const [k,v] of Object.entries({...before,keywords:before.ownKeywords})) {
+            if (k in p && this.form[k]===(Array.isArray(v)?v.join('; '):v)) p[k]=v;
+          }
+          await this.sendEdits(before,p);
+          return;
+        }
         await this.persist(raw(this.personal).map(item=>item.id===this.current.id?{...p,id:item.id}:item));
         this.navigate('all'); return;
       }
@@ -237,12 +256,14 @@ window.reviewApp = () => ({
   },
   async star(paper) {
     try {
+      if (this.mirror) return await this.sendEdits(raw(paper),{...raw(paper),starred:!paper.starred});
       await this.persist(raw(this.personal).map(p=>p.id===paper.id?{...p,starred:!p.starred}:p));
       if (this.current) this.current = this.personal.find(p=>p.id===paper.id);
     } catch(e) { this.toast(e.message); }
   },
   async removePaper() {
     await this.operation(async()=>{
+      if (this.mirror) return this.sendEdits(raw(this.current),null);
       await this.persist(raw(this.personal).filter(item=>item.id!==this.current.id));
       this.navigate('all');
     });

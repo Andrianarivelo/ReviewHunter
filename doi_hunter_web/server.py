@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
-from . import api_v2, books, bulk_api, catalog, config, connector, gdrive, library, sync_api
+from . import api_v2, books, bulk_api, catalog, config, connector, gdrive, library, sync_api, web_sync
 from .config import default_google_drive_root, library_root, papers_dir
 from .security import LocalOriginGuard, NoStoreApi
 
@@ -81,6 +81,9 @@ async def _startup() -> None:
     threading.Thread(target=_impact_factor_loop, args=(_scheduler_stop,), daemon=True, name="impact-factor-loop").start()
     threading.Thread(target=gdrive.scheduler_loop, args=(_scheduler_stop,), daemon=True,
                      name="backup-scheduler").start()
+    threading.Thread(target=web_sync.scheduler_loop, args=(_scheduler_stop,), daemon=True,
+                     kwargs={"on_change": lambda data: bus.publish("web_sync", data)},
+                     name="web-sync-scheduler").start()
     # Zotero connector (auto-sync when zotero.sqlite changes) and shared libraries (synced folders).
     from . import shared_library, zotero_sync
 

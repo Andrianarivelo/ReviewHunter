@@ -1,5 +1,6 @@
 // Publish only runtime assets. Keep databases, downloads, logs and fixtures out of Pages.
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync, existsSync } from 'node:fs';
+import {validClient} from './drive.js';
 import { build } from 'esbuild';
 
 const app = '../doi_hunter_web/', ui = app + 'static/', packages = 'node_modules/';
@@ -46,7 +47,9 @@ for (const name of Object.keys(JSON.parse(read('package-lock.json')).packages)) 
   }
 }
 write('licenses.txt', licenses + 'Pyodide (MPL-2.0) https://github.com/pyodide/pyodide/tree/0.29.3\n');
-await build({entryPoints:['app.js'], bundle:true, outfile:'dist/app.js', platform:'browser', minify:true, external:['./pdf.mjs']});
+const client = (process.env.REVIEWHUNTER_GOOGLE_CLIENT_ID || '').trim();
+if (client && !validClient(client)) throw new Error('Expected a public Google Web client ID.');
+await build({define:{GOOGLE_WEB_CLIENT:JSON.stringify(client)},entryPoints:['app.js'], bundle:true, outfile:'dist/app.js', platform:'browser', minify:true, external:['./pdf.mjs']});
 
 // Cache one coherent version for offline use. The worker changes with any asset.
 import { createHash } from 'node:crypto';

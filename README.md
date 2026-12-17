@@ -9,7 +9,7 @@
 **ReviewHunter** is a local, private reference manager built to replace Zotero for literature reviews:
 collect papers and books, find legal PDFs, organise them in nested collections and tags, read and annotate
 PDFs, write notes, and cite in Word or LaTeX with 10,000+ citation styles. Everything runs on your computer
-(SQLite + your files); Google Drive is optional for storage and backups.
+(SQLite + your files); Google Drive is optional for storage, sync and backups.
 
 ### [Open ReviewHunter in your browser](https://andrianarivelo.com/ReviewHunter/)
 
@@ -17,7 +17,11 @@ Explore **Insights** on a sample of 173 open-access papers, or choose **Add pape
 personal library. The GitHub Pages edition runs in your browser and works offline after the initial
 download. No installation or running desktop server is required. Papers stay in this browser profile.
 Use **Library settings → Export JSON** to back up your references and notes. Save original PDFs separately.
-The browser and desktop libraries are independent. [Browser features, limits and build instructions](https://github.com/Andrianarivelo/ReviewHunter/tree/main/pages).
+
+**Sync your desktop library through Google Drive.** Enable **Web library** in **Settings → Google Drive & Backup**,
+then [connect Drive on the web](https://andrianarivelo.com/ReviewHunter/#drive). Browse papers and PDFs,
+recompute Insights and send edits back to desktop. My library in the browser stays separate.
+[Set up two-way sync](https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#desktop-sync) · [Browser features, limits and build instructions](https://github.com/Andrianarivelo/ReviewHunter/tree/main/pages).
 
 ### Never blocked by a busy port; new collections while saving (2.13)
 
