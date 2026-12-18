@@ -56,11 +56,15 @@ export async function updateSmoke(browser, home, site) {
   await page.locator('.rh-trend').waitFor();
   let now=await state();
   assert.deepEqual([now.paired,now.hash,now.path,now.stored,now.handoff],[true,'','/ReviewHunter/',code,null]);
-  assert.ok(!now.caches.includes('old'));
+  // The current worker installs in the background (it downloads the whole site), then takes
+  // charge of the page and is the only version left.
+  await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+  await page.waitForFunction(async()=>(await caches.keys()).length===1);
+  now=await state();
+  assert.ok(now.caches[0]!=='old' && /^[0-9a-f]{20}$/.test(now.caches[0]),now.caches.join());
 
   // 2. The next deployment: the open page reloads once on the new version and stays paired.
   //    The Drive panel is open here (no library published yet): the reload waits for it to close.
-  await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
   await page.locator('dialog[open]').waitFor();
   await page.evaluate(()=>{ window.beforeUpdate=true; });
   site.worker=(await readFile(built+'/sw.js','utf8')).replace(/const version = "[0-9a-f]+"/,'const version = "next"');

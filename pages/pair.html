@@ -55,9 +55,10 @@
       const registration = await navigator.serviceWorker.getRegistration('./');
       if (!registration) return;
       const prefix = 'reviewhunter:' + registration.scope + ':';
-      const names = (await caches.keys()).filter(name => name.startsWith(prefix));
-      if (names.every(name => name === prefix + VERSION)) return;
-      await Promise.all(names.map(name => caches.delete(name)));
+      const kept = async () => (await caches.keys()).filter(name => name.startsWith(prefix));
+      const drop = async () => Promise.all((await kept()).map(name => caches.delete(name)));
+      if ((await kept()).every(name => name === prefix + VERSION)) return;
+      await drop();
       await registration.unregister();
       // The browser's ordinary cache may hold the older files a little longer (the host lets
       // it keep them ten minutes). Fetch the site's page, and the scripts and styles it names,
@@ -65,6 +66,9 @@
       const page = await (await fetch('./', {cache: 'reload'})).text();
       const parts = [...page.matchAll(/(?:src|href)="(\.\/[^"]+\.(?:js|css))"/g)].map(match => match[1]);
       await Promise.all(parts.map(part => fetch(part, {cache: 'reload'})));
+      // The old worker still answers this page until it closes, and reopens its (now empty)
+      // cache for each of the requests above: leave nothing of it behind.
+      await drop();
     }
 
     /** Keep the code for the site (this tab only), refresh the site if needed, then open it. */

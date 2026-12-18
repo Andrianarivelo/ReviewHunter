@@ -12,12 +12,16 @@ const types = {js:'text/javascript',mjs:'text/javascript',html:'text/html',css:'
 // What the server publishes. The update test swaps the folder (an older site) and the offline
 // worker (a later deployment) to play a returning visitor.
 const site = {root:'dist', worker:null};
+// Optional delay of every answer, in milliseconds, to play a slow host or a slow machine
+// (SMOKE_DELAY_MS=150 npm run smoke). Timing mistakes in the tests show up this way.
+const DELAY_MS = Number(process.env.SMOKE_DELAY_MS || 0);
 const server = createServer(async (req,res)=>{
   const path = req.url.slice('/ReviewHunter/'.length) || 'index.html';
   if (!req.url.startsWith('/ReviewHunter/') || !/^[a-zA-Z0-9._/-]+$/.test(path) || path.includes('..')) {
     res.writeHead(404).end(); return;
   }
   try {
+    if (DELAY_MS) await new Promise(resolve=>setTimeout(resolve,DELAY_MS));
     const bytes = path==='sw.js' && site.worker ? Buffer.from(site.worker) : await readFile(site.root+'/'+path);
     // Same freshness as the real host (GitHub Pages): browsers may reuse a file for ten minutes.
     res.writeHead(200,{'Content-Type':types[path.split('.').pop()] || 'application/octet-stream',
