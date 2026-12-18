@@ -1,0 +1,4 @@
+panel,comparison,test,assumption,previous,current,statistic,p_value
+A,"state saved while a reader holds the file, previous vs current",Fisher exact (two-sided),independent trials (the file is rewritten from scratch with its own reader each time),0/40,40/40,odds ratio 0,1.86e-23
+B,"smallest readable size, draft vs shipped",none (deterministic),,"4 px/module, 73 modules","2 px/module, 57 modules",,
+C,"manual actions, first device / each later visit",none (counted from the documented procedure),,10 / 3,1 / 0,,

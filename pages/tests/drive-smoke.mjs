@@ -56,6 +56,9 @@ export async function driveSmoke(page, button) {
       modifiedTime:'2026-03-01T10:01:00Z'}]}});
   });
   await button('Connect Drive').click();
+  // The default panel only points at the desktop app. The form is the manual fallback.
+  await page.getByText('Open my library online').waitFor();
+  await page.getByText('Connect by hand instead').click();
   await page.locator('#web-client').fill('123-web.apps.googleusercontent.com');
   await button('Connect with Google').click();
   await page.getByText('reader@example.com').waitFor();
@@ -106,4 +109,108 @@ export async function driveSmoke(page, button) {
   await page.locator('nav button').first().click();
   assert.match(await page.locator('article .row').innerText(),/Sleep and memory/);
   console.log('Passed sign-in, Drive reads, signed web edits, automatic refresh, expiry and library isolation');
+  await pairSmoke(page, button, state=>{ expired=state; });
+}
+
+// The desktop app hands over a pairing link. The site must follow it with no client ID,
+// no Google sign-in window and no click, and keep following after a reload.
+async function pairSmoke(page, button, expire) {
+  // What the desktop app appends to the site address: format, client, secret, refresh token, folder.
+  const code='1,123-desk,test-only-secret,test-only-refresh,private';
+  const app=()=>page.evaluate(()=>{
+    const data=Alpine.$data(document.documentElement);
+    return {library:data.libraryName,papers:data.items.length,session:data.driveSession,paired:data.paired,
+      hash:location.hash,dialog:!!document.querySelector('dialog[open]'),gsi:!!window.google?.accounts,
+      stored:JSON.stringify(localStorage)};
+  });
+  let grants=0, revoked=false;
+  await page.route('https://oauth2.googleapis.com/token',route=>{
+    const form=new URLSearchParams(route.request().postData());
+    assert.equal(form.get('grant_type'),'refresh_token');
+    assert.equal(form.get('refresh_token'),'test-only-refresh');
+    assert.equal(form.get('client_secret'),'test-only-secret');
+    const headers={'Access-Control-Allow-Origin':'*'};
+    if (revoked) return route.fulfill({headers,status:400,json:{error:'invalid_grant'}});
+    grants++;
+    return route.fulfill({headers,json:{access_token:'test-only-token',expires_in:3600}});
+  });
+  expire(false);
+  const home=page.url().split('#')[0];
+
+  // 1. A new tab opened by the desktop app: the library is there when the page appears.
+  await page.goto('about:blank');
+  await page.goto(home+'#pair='+code);
+  await page.locator('.rh-trend').waitFor();
+  let now=await app();
+  assert.deepEqual([now.library,now.papers,now.session,now.paired,now.hash,now.dialog,now.gsi],
+    ['Desktop library',1,'paired',true,'',false,false]);
+  assert.equal(grants,1);
+  // The pairing code is the only stored credential. Access tokens and papers stay in memory.
+  assert.ok(now.stored.includes(code) && !now.stored.match(/test-only-token|Updated by desktop|reader@example.com/));
+
+  // 2. A later visit: nothing to click, no Google sign-in script.
+  await page.reload();
+  await page.locator('.rh-trend').waitFor();
+  now=await app();
+  assert.deepEqual([now.library,now.papers,now.session,now.dialog,now.gsi],['Desktop library',1,'paired',false,false]);
+  assert.equal(grants,2);
+  await page.locator('nav button').first().click();
+  assert.match(await page.locator('article .row').innerText(),/Updated by desktop/);
+
+  // 3. Drive refuses the access token once: the session renews it and carries on.
+  expire(true);
+  const renewed=page.waitForRequest('https://oauth2.googleapis.com/token');
+  await button('Manage Drive sync').click();
+  await button('Check now').click();
+  await renewed;
+  await page.getByText(/Drive access expired/).waitFor();
+  assert.equal(grants,3);
+  assert.ok((await app()).stored.includes(code));     // A refusal by Drive does not erase the pairing.
+  expire(false);
+  await button('Open my desktop library').click();
+  await page.getByText('Desktop connected · 1 paper').waitFor();
+
+  // Leaving through the library menu lasts for this page: returning to the tab does not undo it.
+  await page.locator('.mode-trigger').click();
+  await button('Browser library').click();
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(400);
+  now=await app();
+  assert.ok(now.library!=='Desktop library' && now.paired && now.stored.includes(code));
+  assert.equal(grants,4);
+  await button('Connect Drive').click();
+  await button('Open my desktop library').click();
+  await page.getByText('Desktop connected · 1 paper').waitFor();
+
+  // 4. Unpairing is the user's decision and erases the stored code.
+  await button('Manage Drive sync').click();
+  await page.getByText('Paired with your desktop app').waitFor();
+  await button('Unpair this browser').click();
+  now=await app();
+  assert.ok(!now.stored.includes(code) && !now.paired && now.library!=='Desktop library');
+  await page.reload();
+  await page.locator('.rh-trend').waitFor();
+  assert.notEqual((await app()).library,'Desktop library');
+
+  // 5. A link pasted into the open tab works too, and leaves the address bar at once.
+  await page.goto(home+'#pair='+code);
+  await page.getByText('Desktop connected · 1 paper').waitFor();
+  now=await app();
+  assert.deepEqual([now.library,now.hash,now.paired],['Desktop library','',true]);
+
+  // 6. The desktop disconnected Google: the pairing is erased and the panel says what to do.
+  revoked=true;
+  await page.reload();
+  await page.locator('.rh-trend').waitFor();
+  now=await app();
+  assert.ok(!now.stored.includes(code) && !now.paired && now.library!=='Desktop library');
+  await button('Connect Drive').click();
+  await page.getByText(/no longer paired/).waitFor();
+  await button('Close').click();
+  // A damaged link is refused without touching Google.
+  await page.goto('about:blank');
+  await page.goto(home+'#pair='+code.slice(0,30));
+  await page.getByText(/pairing link is incomplete/).waitFor();
+  assert.equal((await app()).hash,'');
+  console.log('Passed pairing link, silent reconnection, token renewal, unpairing and revoked access');
 }

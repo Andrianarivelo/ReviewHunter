@@ -3,6 +3,10 @@
 The local state (including the destination binding and file cache) is separate
 from settings and backups. The first snapshot can be read while PDFs upload.
 Only the final manifest references the completed PDF copies.
+
+Everything is configured here, on the desktop. ``pairing`` turns sync on and
+returns a private link (also shown as a QR code) that carries the Drive API
+grant of this app. A browser that opens it follows the library with no setup.
 """
 from __future__ import annotations
 
@@ -17,8 +21,10 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import quote
 from pathlib import Path
 
 from . import config, gdrive, web_edits
@@ -26,6 +32,12 @@ from .db import tx
 
 MANIFEST = "ReviewHunter-web-v1.json.gz"
 MAX_BYTES = 128 * 1024 * 1024
+# The online app. A pairing link is this address plus a "#pair=" fragment.
+SITE = "https://andrianarivelo.com/ReviewHunter/"
+# How long the pairing request waits for the first Drive folder to exist.
+PAIR_WAIT_S = 45
+# Every Google OAuth client id ends like this. The link leaves it out to keep the QR code small.
+CLIENT_SUFFIX = ".apps.googleusercontent.com"
 _lock = threading.Lock()
 _cancel = threading.Event()
 _progress = ""
@@ -39,11 +51,32 @@ def _state_path():
     return config.google_dir() / "web-sync.json"
 
 
+# Windows refuses to replace a file while another thread has it open, and to open a file
+# that is being replaced. The interface polls the state while the sync thread saves it, so
+# both sides retry for up to one second instead of losing the state.
+RETRIES, RETRY_S = 40, 0.025
+
+
 def _read():
-    try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    for _ in range(RETRIES):
+        try:
+            return json.loads(_state_path().read_text(encoding="utf-8"))
+        except PermissionError:
+            time.sleep(RETRY_S)
+        except (OSError, ValueError):
+            break
+    return {}
+
+
+def _replace(temp, target):
+    for attempt in range(RETRIES):
+        try:
+            temp.replace(target)
+            return
+        except PermissionError:
+            if attempt == RETRIES - 1:
+                raise
+            time.sleep(RETRY_S)
 
 
 def _atomic(target, source):
@@ -52,7 +85,7 @@ def _atomic(target, source):
         try:
             shutil.copyfileobj(source, f)
             f.close()
-            temp.replace(target)
+            _replace(temp, target)
         finally:
             f.close()
             temp.unlink(missing_ok=True)
@@ -62,12 +95,28 @@ def _save(state):
     _atomic(_state_path(), io.BytesIO(json.dumps(state).encode()))
 
 
-def _destination():
+def _destination(state=None):
+    """Choose where the web library lives: "api", a Drive for desktop root, or "" (no Drive yet).
+
+    The choice is automatic and does not depend on where PDFs are stored. A linked
+    Google account wins, because a browser can follow it with no setup of its own.
+    A library that is already syncing through a Drive folder stays in that folder.
+    """
     settings = config.get_settings()
-    mode = settings.get("drive_mode")
-    if mode == "desktop" and settings.get("drive_desktop_root"):
-        return str(Path(settings["drive_desktop_root"]).resolve())
-    return "api" if mode == "api" else ""
+    root = ""
+    if settings.get("drive_mode") == "desktop" and settings.get("drive_desktop_root"):
+        root = str(Path(settings["drive_desktop_root"]).resolve())
+    api = "api" if gdrive._token_path().exists() else ""
+    state = _read() if state is None else state
+    current = state.get("destination")
+    if state.get("enabled") and current and current in (root, api):
+        return current
+    return api or root
+
+
+def uses_api(state=None):
+    """True when the web library is stored through the Drive API connection."""
+    return (_read() if state is None else state).get("destination") == "api"
 
 
 def status():
@@ -77,9 +126,12 @@ def status():
     if state:
         web_edits.setup()
         review = web_edits.conflicts()
+    destination = _destination(state)
     return {"conflicts": review, "invalid": state.get("invalid", 0), **{k: state.get(k) for k in ("folder", "checked", "count", "copies", "missing", "error")},
             "enabled": bool(state.get("enabled")), "busy": busy, "progress": _progress,
             "preparing": bool(state.get("preparing")),
+            # "via" tells the interface which connection sync will use. Only "api" can be paired.
+            "via": "api" if destination == "api" else "folder" if destination else "",
             "pdfs": state.get("pdfs", True), "text": state.get("text", True)}
 
 
@@ -191,14 +243,29 @@ def _private(file):
     return file
 
 
+def _fresh(state):
+    """Forget the Drive folder, keys and caches so the next run creates a new private library."""
+    keep = {k: state[k] for k in ("destination", "enabled", "pdfs", "text") if k in state}
+    state.clear()
+    state.update(keep, folder="ReviewHunter Web " + uuid.uuid4().hex[:12], key=secrets.token_hex(32),
+                 inbox="ReviewHunter Inbox " + uuid.uuid4().hex[:12])
+
+
 class DriveAPI:
     def __init__(self, state):
         service = gdrive._service()
         account = service.about().get(fields="user(permissionId)").execute()["user"]["permissionId"]
-        if state.get("account", account) != account:
-            raise SyncError("Google account changed. Pause sync before choosing a new destination.")
         self.files = service.files()
         fields = "id,ownedByMe,shared,trashed"
+        if state.get("reset"):
+            # Google was disconnected and linked again. The same account keeps its library
+            # (nothing is uploaded twice). Another account, or a deleted folder, starts a new one.
+            if state.get("account") != account or not self._usable(state.get("folder_id"), fields):
+                _fresh(state)
+            state.pop("reset", None)
+            _save(state)
+        elif state.get("account", account) != account:
+            raise SyncError("Google account changed. Pause sync before choosing a new destination.")
         if not state.get("folder_id"):
             body = {"name": state["folder"], "mimeType": "application/vnd.google-apps.folder"}
             folder = _private(self.files.create(body=body, fields=fields).execute())
@@ -219,6 +286,22 @@ class DriveAPI:
             token = result.get("nextPageToken")
             if not token:
                 break
+
+    def _usable(self, folder, fields):
+        """Check that a recorded web folder is still there, private and outside Trash."""
+        from googleapiclient.errors import HttpError
+
+        if not folder:
+            return False
+        try:
+            _private(self.files.get(fileId=folder, fields=fields).execute())
+        except SyncError:
+            return False
+        except HttpError as error:
+            if error.resp.status == 404:
+                return False
+            raise  # A network or quota problem says nothing about the folder: retry later.
+        return True
 
     def inbox(self, state, done):
         for name, file in self.entries.items():
@@ -274,7 +357,7 @@ def _pdf(path, cache):
 
 
 def _check(state):
-    if _cancel.is_set() or _destination() != state["destination"]:
+    if _cancel.is_set() or _destination(state) != state["destination"]:
         raise SyncError("Drive settings changed or sync was paused. Check the destination before resuming.")
 
 
@@ -374,11 +457,13 @@ def start(*, enable=False, pdfs=True, text=True, on_change=None):
     try:
         state = _read()
         if enable:
-            destination = _destination()
+            destination = _destination(state)
             if not destination:
                 raise ValueError("Set up Google Drive first.")
-            if destination != state.get("destination") or state.get("reset"):
+            if destination != state.get("destination"):
                 state = {"destination": destination, "folder": "ReviewHunter Web " + uuid.uuid4().hex[:12]}
+            elif destination != "api":
+                state.pop("reset", None)  # Only a Drive API library is tied to a Google account.
             state.setdefault("key", secrets.token_hex(32))
             state.setdefault("inbox", "ReviewHunter Inbox " + uuid.uuid4().hex[:12])
             state.update(enabled=True, pdfs=pdfs, text=text, error="")
@@ -404,6 +489,53 @@ def pause(*, reset=False):
                 state["reset"] = True
             _save(state)
     return status()
+
+
+def pairing(*, pdfs=True, text=True, on_change=None):
+    """Turn web sync on if needed and return the private link that opens this library online.
+
+    The link holds the OAuth client and refresh token of this app (scope ``drive.file``) and
+    the id of the web folder, in the URL fragment, which browsers never send to a server.
+    Whoever has the link can read and change the files ReviewHunter created in Drive, so it
+    must never be written to logs, status answers or events.
+    """
+    state = _read()
+    if not gdrive._token_path().exists():
+        raise ValueError("Connect a Google account in the Google Drive API card first. "
+                         "A Drive for desktop folder alone cannot be paired.")
+    credentials = gdrive._credentials()
+    if credentials is None or not credentials.refresh_token:
+        raise ValueError("Google access has expired. Reconnect your Google account in the Google Drive API card.")
+    client = credentials.client_id or ""
+    if not client.endswith(CLIENT_SUFFIX):
+        raise ValueError("This Google OAuth client cannot be paired. Upload a Desktop app client and reconnect.")
+    if _destination(state) != "api":
+        pause()  # The library was syncing through a Drive folder: it moves to the Drive API.
+        state = _read()
+    if config.get_settings().get("drive_mode") not in ("api", "desktop"):
+        config.update_settings({"drive_mode": "api"})  # The linked account is in use again.
+    if not state.get("enabled"):
+        start(enable=True, pdfs=pdfs, text=text, on_change=on_change)
+    elif not state.get("folder_id"):
+        start(on_change=on_change)  # Enabled earlier, but the first run never reached Drive.
+    if not _read().get("enabled"):
+        raise ValueError("Web sync is busy. Try again in a moment.")
+    # The folder is created by the sync thread. After a reconnection it is also checked there.
+    deadline = time.monotonic() + PAIR_WAIT_S
+    while True:
+        state = _read()
+        if state.get("folder_id") and not state.get("reset"):
+            break
+        if not _lock.locked() and state.get("error"):
+            raise ValueError(state["error"])
+        if time.monotonic() > deadline:
+            raise ValueError("Google Drive is slow to answer. Try again in a moment.")
+        time.sleep(0.1)
+    # Format 1: five comma-separated fields. Short on purpose: fewer characters, a coarser QR code.
+    fields = ["1", client[:-len(CLIENT_SUFFIX)], credentials.client_secret, credentials.refresh_token,
+              state["folder_id"]]
+    code = ",".join(quote(field, safe="/") for field in fields)
+    return {"link": SITE + "#pair=" + code, "web": status()}
 
 
 def scheduler_loop(stop, interval_s=120, on_change=None):

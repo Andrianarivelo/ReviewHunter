@@ -19,7 +19,7 @@
 </head>
 <body @keydown.escape.window="if(!modal){menu=false; modeMenu=false; closeInsightEvidence()}"
       @keydown.window="if(($event.ctrlKey || $event.metaKey) && $event.key.toLowerCase()==='k' && !modal){$event.preventDefault(); $refs.search.focus()}">
-  <div class="boot" x-show="!ready">Opening ReviewHunter…</div>
+  <div class="boot" x-show="!ready" x-text="paired?'Opening your desktop library…':'Opening ReviewHunter…'">Opening ReviewHunter…</div>
   <div class="shell" x-cloak x-show="ready" :class="{'menu-open':menu}">
     <button class="scrim" x-show="menu" aria-label="Close menu" @click="menu=false"></button>
     <aside class="nav">
@@ -30,8 +30,8 @@
         </button>
         <div class="mode-menu" x-show="modeMenu">
           <button @click="show('drive')"><icon name="cloud"></icon><span x-text="driveStatus()"></span></button>
-          <button @click="switchMode()"><span x-text="mirror?'Disconnect':demo?'My library':'Sample library'"></span><icon name="arrow-right"></icon></button>
-          <p x-text="mirror?'Changes sync through Google Drive.':demo?'Your saved papers stay in this browser.':'Explore open papers on sleep and memory.'"></p>
+          <button @click="switchMode()"><span x-text="mirror?(driveSession==='paired'?'Browser library':'Disconnect'):demo?'My library':'Sample library'"></span><icon name="arrow-right"></icon></button>
+          <p x-text="mirror?(driveSession==='paired'?'Changes sync through Google Drive. This browser stays paired.':'Changes sync through Google Drive.'):demo?'Your saved papers stay in this browser.':'Explore open papers on sleep and memory.'"></p>
         </div>
       </div>
       <nav>
@@ -114,6 +114,7 @@
                 <icon name="cloud"></icon>
                 <div><b x-text="driveSession==='local'?'Synced folder':'Google Drive'"></b>
                   <small x-show="driveAccount" x-text="driveAccount"></small>
+                  <small x-show="driveSession==='paired'">Paired with your desktop app</small>
                 </div>
                 <span :class="{ok:driveSession}" x-text="driveSession?'Connected':syncing?'Connecting…':'Not connected'"></span>
               </div>
@@ -132,12 +133,13 @@
                   <dt>Last checked</dt><dd x-text="driveChecked"></dd>
                 </dl>
                 <p x-show="pdfsPending" class="callout">Your library is ready. Desktop is still preparing the PDF copies. They’ll appear here after upload.</p>
-                <p>Checks for changes every minute. Web edits go to Drive immediately. Keep ReviewHunter running on desktop to apply them and send updates. Reconnect after reloading or when Google sign-in expires.</p>
+                <p x-text="'Checks for changes every minute. Web edits go to Drive immediately. Keep ReviewHunter running on desktop to apply them and send updates. '+(driveSession==='paired'?'This browser stays paired and reconnects by itself.':'Reconnect after reloading or when Google sign-in expires.')"></p>
+                <small x-show="driveSession==='paired'">This browser keeps the access key issued by your desktop app. It is limited to the files ReviewHunter created in your Drive. Unpair on a shared device. On desktop, <b>Google Drive API → Disconnect</b> cancels every paired browser.</small>
                 <p x-show="pendingEdits" x-text="pendingEdits+' change sets waiting for desktop. Pending previews last until reload.'"></p>
                 <p x-show="syncConflict">A web change could not be applied. Review the saved edit on desktop under Google Drive &amp; Backup → Web library.</p>
                 <div class="actions">
                   <button class="primary" @click="refreshDrive()" :disabled="syncing || sending"><icon name="refresh-cw"></icon>Check now</button>
-                  <button class="secondary" @click="disconnected()" :disabled="sending">Disconnect</button>
+                  <button class="secondary" @click="driveSession==='paired'?unpair():disconnected()" :disabled="sending" x-text="driveSession==='paired'?'Unpair this browser':'Disconnect'"></button>
                 </div>
               </div>
             </template>
@@ -158,9 +160,12 @@
                       <p>Found <b x-text="waitingFolder"></b> in Drive. Earlier desktop versions copy the PDFs first. Keep ReviewHunter running and check <b>Web library</b> on desktop for progress or errors.</p>
                       <small x-show="latestPdf" x-text="'Latest PDF in Drive · '+latestPdf"></small>
                     </div>
-                    <div x-show="!waitingFolder">
+                    <div x-show="!waitingFolder && driveSession!=='paired'">
                       <p>Drive backups and web sync are separate. On your computer, open <b>Settings → Google Drive &amp; Backup</b>.</p>
                       <p>In <b>Web library</b>, click <b>Enable web sync</b>. If the button is dimmed, let the current backup finish. Wait for the paper count.</p>
+                    </div>
+                    <div x-show="!waitingFolder && driveSession==='paired'">
+                      <p>Your desktop app is sending the library to Drive. Keep ReviewHunter running on your computer.</p>
                     </div>
                     <p>Leave this panel open. We’ll check every 15 seconds and open your library when it’s ready.</p>
                     <details x-show="driveSession==='google'">
@@ -173,12 +178,24 @@
                     <button class="primary login" @click="refreshDrive()" :disabled="syncing"><icon name="refresh-cw"></icon>Check now</button>
                   </div>
                 </template>
-                <button class="secondary login" @click="disconnected()" x-text="driveSession==='local'?'Choose another folder':'Disconnect or change account'"></button>
+                <button class="secondary login" @click="driveSession==='paired'?unpair():disconnected()" x-text="driveSession==='paired'?'Unpair this browser':driveSession==='local'?'Choose another folder':'Disconnect or change account'"></button>
               </div>
             </template>
             <template x-if="!mirror && !driveSession">
               <div>
-                <p>On desktop, go to <b>Settings → Google Drive &amp; Backup → Web library</b>. Click <b>Enable web sync</b> to make your papers and Insights available here.</p>
+                <div class="sync-help">
+                  <h3 x-text="paired?'This browser is paired with your desktop':'Open your desktop library here'"></h3>
+                  <ol x-show="!paired">
+                    <li>On your computer, open ReviewHunter and go to <b>Settings → Google Drive &amp; Backup</b>.</li>
+                    <li>In <b>Web library</b>, click <b>Open my library online</b>. For a phone, click <b>Pair a phone</b> and scan the code.</li>
+                  </ol>
+                  <p x-text="paired?'It opens your desktop library by itself on every visit. Keep ReviewHunter running on your computer to receive changes.':'Nothing to set up here. This browser then follows your desktop app and reconnects by itself on every visit.'"></p>
+                  <button class="primary login" x-show="paired" @click="followDesktop(true)" :disabled="syncing"><icon name="refresh-cw"></icon>Open my desktop library</button>
+                  <button class="secondary login" x-show="paired" @click="unpair()" :disabled="syncing">Unpair this browser</button>
+                </div>
+                <details class="by-hand">
+                <summary>Connect by hand instead</summary>
+                <p>For a desktop that uses a Drive for desktop folder, or your own Google Web client. On desktop, go to <b>Settings → Google Drive &amp; Backup → Web library</b> and click <b>Enable web sync</b>.</p>
                 <label for="drive-mode">Desktop connection</label>
                 <select id="drive-mode" x-model="driveMode" :disabled="syncing">
                   <option value="api">Google Drive API</option>
@@ -199,6 +216,7 @@
                 <button class="secondary login" x-show="canPick" @click="connectDrive(true)" :disabled="syncing"><icon name="folder-open"></icon>Open a synced folder instead</button>
                 <small x-show="canPick">If Drive is mounted here, allow read and write access to the “ReviewHunter Web” folder. No client ID needed.</small>
                 <small>The browser remembers the public client ID, connection type and pending receipt IDs. The app keeps your desktop data and Google token in this tab’s memory. Disconnect when finished.</small>
+                </details>
               </div>
             </template>
 
@@ -208,7 +226,7 @@
           <button class="secondary" @click="show('drive')"><icon name="cloud"></icon><span x-text="driveSession?'Manage Drive sync':'Connect desktop library'"></span></button>
           <h3>My library</h3>
           <p>My library saves papers, notes and PDFs in this browser on this device. Clearing site data removes them. Other sites on the same origin can access this storage.</p>
-          <button class="primary" @click="hide(); switchMode()" x-text="mirror?'Disconnect desktop':demo?'Open My library':'Explore the sample library'"></button>
+          <button class="primary" @click="hide(); switchMode()" x-text="mirror?(driveSession==='paired'?'Use the browser library for now':'Disconnect desktop'):demo?'Open My library':'Explore the sample library'"></button>
           <h3>Export My library</h3>
           <p>Download your references, notes and extracted text as JSON. Keep separate copies of your PDF files.</p>
           <button class="secondary" :disabled="!personal.length" @click="exportLibrary">Export JSON (<span x-text="personal.length"></span>)</button>

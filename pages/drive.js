@@ -1,11 +1,16 @@
-// Drive transport for snapshots and immutable web edits. Keep credentials, folder handles and file IDs out of storage.
+// Drive transport for snapshots and immutable web edits. Folder handles, access tokens and file IDs stay in memory.
+// The one stored credential is the pairing issued by the desktop app (see readPairing), kept by sync.js.
 export const manifest = 'ReviewHunter-web-v1.json.gz';
+const tokenUrl = 'https://oauth2.googleapis.com/token';
 const google = 'https://www.googleapis.com/drive/v3/files';
 const safeId = /^[a-zA-Z0-9_-]+$/;
 const pdfName = /^[a-f0-9]{64}\.pdf$/;
 const maxBytes = 128 * 1024 * 1024;
 export const validClient = id => /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(id);
 export class AccessLost extends Error {}
+// The desktop pairing no longer works: the Google grant was revoked or expired, or the library moved.
+export class Unpaired extends AccessLost {}
+const pairAgain = 'This browser is no longer paired. On your computer, open ReviewHunter → Settings → Google Drive & Backup and click “Open my library online”.';
 export class LibraryUnavailable extends Error {
   constructor(message='',folder='',latestPdf='') {
     super(message);
@@ -57,6 +62,47 @@ export async function decode(stream) {
   } catch { throw invalid(); }
 }
 
+// A pairing link ends in "#pair=<code>". The desktop app writes the code as five
+// comma-separated, percent-encoded fields: format number, OAuth client (without the common
+// suffix), client secret, a refresh token limited to ReviewHunter's own Drive files, and
+// the web folder. Every field is checked before it is stored or sent to Google.
+export function readPairing(code) {
+  try {
+    if (typeof code!=='string' || code.length>1500) return null;
+    // Some scanners and messengers encode the commas themselves: accept both spellings.
+    const fields = code.split(/,|%2C/i).map(decodeURIComponent);
+    if (fields.length!==5 || fields[0]!=='1') return null;
+    const [,id,secret,token,folder] = fields;
+    const client = id+'.apps.googleusercontent.com';
+    const plain = /^[\x21-\x7e]{8,512}$/;
+    if (!validClient(client) || !plain.test(secret) || !plain.test(token) || !safeId.test(folder)) return null;
+    return {v:1,client,secret,token,folder};
+  } catch { return null; }
+}
+
+// Exchange the paired refresh token for a one-hour access token. Google answers this
+// request from any origin. Nothing but Google's token endpoint ever receives the pairing.
+async function grant(pair, request) {
+  let response;
+  try {
+    response = await request(tokenUrl, {method:'POST', cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
+      signal:AbortSignal.timeout(30000),
+      body:new URLSearchParams({grant_type:'refresh_token', client_id:pair.client, client_secret:pair.secret, refresh_token:pair.token})});
+  } catch { throw new Error('Could not reach Google. Check your connection.'); }
+  const data = await response.json().catch(()=>({}));
+  if (['invalid_grant','invalid_client','unauthorized_client'].includes(data.error)) throw new Unpaired(pairAgain);
+  if (!response.ok || typeof data.access_token!=='string' || !(Number(data.expires_in)>0))
+    throw new Error('Google could not renew access. Try again shortly.');
+  return {token:data.access_token, expires:Date.now()+Number(data.expires_in)*1000};
+}
+
+// A session that follows the desktop app: no client ID, no sign-in window, no expiry.
+export async function paired(pair, request=fetch) {
+  const renew = () => grant(pair, request);
+  const first = await renew();
+  return driveSource(first.token, first.expires, request, {renew, pinned:pair.folder});
+}
+
 let script;
 async function identity() {
   if (window.google?.accounts?.oauth2) return;
@@ -91,17 +137,35 @@ export async function authorize(id, mode) {
   });
 }
 
-export function driveSource(token, expires, request=fetch) {
+// renew: optional async () => ({token, expires}) used by paired sessions instead of expiring.
+// pinned: optional id of the one web folder to read, so no search or choice is needed.
+export function driveSource(token, expires, request=fetch, {renew=null, pinned=''}={}) {
   const controller = new AbortController();
-  async function get(path, params, upload=null) {
+  let renewal = null;
+  if (pinned && !safeId.test(pinned)) throw invalid();
+  // Return a valid access token, renewing it a minute early (or at once when forced).
+  async function bearer(force=false) {
+    const ended = () => { if (controller.signal.aborted) throw new AccessLost('Session ended.'); };
+    ended();
+    if (renew && (force || Date.now()>=expires-60000)) {
+      renewal ??= renew().finally(()=>{ renewal=null; });
+      const next = await renewal;
+      ended();
+      ({token,expires} = next);
+    }
     if (Date.now()>=expires) throw new AccessLost('Session expired. Sign in again.');
+    return token;
+  }
+  async function get(path, params, upload=null, retry=true) {
     const url = upload ? 'https://www.googleapis.com/upload/drive/v3/files' :
       path==='about' ? 'https://www.googleapis.com/drive/v3/about' : google+path;
     const res = await request(url+'?'+new URLSearchParams(params), {
       ...(upload?{method:'POST',body:upload}:{}),
-      headers:{Authorization:'Bearer '+token}, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
+      headers:{Authorization:'Bearer '+await bearer()}, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
       signal:AbortSignal.any([controller.signal,AbortSignal.timeout(90000)]),
     });
+    // A paired token can be rejected early (clock drift, revoked access token): renew once.
+    if (res.status===401 && renew && retry) { await bearer(true); return get(path,params,upload,false); }
     if (res.status===401 || res.status===403) throw new AccessLost('Drive access expired or was denied. Check your permissions and sign in again.');
     if (!res.ok) throw new Error('Google Drive could not complete the request. Try again shortly.');
     return res;
@@ -135,8 +199,10 @@ export function driveSource(token, expires, request=fetch) {
     const result=await (await get('',{q,fields:'files(id,name,ownedByMe,shared)'})).json();
     const folders=(result.files || []).filter(f=>f.ownedByMe && f.shared===false && f.id && safeId.test(f.id)
       && /^ReviewHunter Web [a-f0-9]{12}$/.test(f.name));
-    if (folders.length!==1) return new LibraryUnavailable();
-    const folder=folders[0];
+    const folder=pinned ? folders.find(f=>f.id===pinned) : folders[0];
+    // The paired folder is gone: the desktop moved its library, so this pairing is over.
+    if (pinned && !folder) return new Unpaired(pairAgain);
+    if (!pinned && folders.length!==1) return new LibraryUnavailable();
     const query=`'${folder.id}' in parents and mimeType = 'application/pdf' and trashed=false`;
     const pdf=await (await get('',{q:query,fields:'files(createdTime)',orderBy:'createdTime desc',pageSize:'1'})).json();
     return new LibraryUnavailable('',folder.name,pdf.files?.[0]?.createdTime);
@@ -160,7 +226,7 @@ export function driveSource(token, expires, request=fetch) {
       return f.id;
     }
     const result=await request(google+'?fields=id',{method:'POST',cache:'no-store',credentials:'omit',
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},signal:controller.signal,
+      headers:{Authorization:'Bearer '+await bearer(),'Content-Type':'application/json'},signal:controller.signal,
       body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder'})});
     if (!result.ok) throw new Error('Could not create a private Drive inbox.');
     return (await result.json()).id;
@@ -173,13 +239,13 @@ export function driveSource(token, expires, request=fetch) {
       if (!check.ownedByMe || check.shared!==false || check.trashed) throw new AccessLost('The Drive folder must be private.');
       await create({name,parents:[parent]},body);
     },
-    expires, close:()=>{controller.abort(); token='';},
+    expires, renews:!!renew, close:()=>{controller.abort(); token=''; renew=null;},
     async account() {
       const {user}=await (await get('about',{fields:'user(emailAddress,displayName)'})).json();
       return user?.emailAddress || user?.displayName || '';
     },
     async libraries() {
-      const files = await find(manifest);
+      const files = await find(manifest, pinned);
       if (!files.length) throw await waitingForManifest();
       return Promise.all(files.map(async f=>{
         let label = 'Google Drive';

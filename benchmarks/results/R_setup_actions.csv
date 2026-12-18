@@ -1,0 +1,5 @@
+version,moment,manual_actions,counted_as
+2.13.2,first device,10,"enable web sync; add test user; create Web client; add origin; copy client ID; open panel; choose connection; paste ID; Connect with Google; choose account. Later: open panel, connect, account"
+2.13.2,each later visit,3,"enable web sync; add test user; create Web client; add origin; copy client ID; open panel; choose connection; paste ID; Connect with Google; choose account. Later: open panel, connect, account"
+2.14.0,first device,1,click Open my library online (or scan the code). Later: nothing
+2.14.0,each later visit,0,click Open my library online (or scan the code). Later: nothing

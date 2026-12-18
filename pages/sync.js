@@ -1,12 +1,34 @@
 import {addition,change,preview,sign} from './edits.js';
-import {AccessLost, LibraryUnavailable, authorize, folderSource, validClient} from './drive.js';
+import {AccessLost, LibraryUnavailable, Unpaired, authorize, folderSource, paired, readPairing, validClient} from './drive.js';
 
 const localKey = 'reviewhunter-google';
+// The pairing code issued by the desktop app: the only credential this site ever stores.
+const pairKey = 'reviewhunter-pairing';
+const incomplete = 'This pairing link is incomplete. Open it again from the desktop app.';
 const configID = typeof GOOGLE_WEB_CLIENT !== 'undefined' ? GOOGLE_WEB_CLIENT : '';
 const time = value => new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
 
+// A pairing link ends in "#pair=<code>". It comes from the desktop app ("Open my library
+// online") or from its QR code. The code leaves the address bar and the session history at
+// once, is validated, then kept so that later visits reconnect with no setup.
+function loadPairing() {
+  const link = /^#pair=(.*)$/.exec(location.hash);
+  let pair = null;
+  if (link) {
+    history.replaceState(null,'',location.pathname+location.search);
+    pair = readPairing(link[1]);
+    if (pair) try { localStorage.setItem(pairKey,link[1]); } catch {}
+  }
+  const broken = !!link && !pair;
+  if (!pair) try { pair = readPairing(localStorage.getItem(pairKey) || ''); } catch {}
+  return {pair, arrived:!!link, broken};
+}
+
 export function syncControls() {
   let source, expiryTimer, refreshTimer, generation=0, version='', folder='';
+  let {pair, arrived, broken} = loadPairing();
+  // The user left the desktop library on this page: do not reopen it uninvited until asked.
+  let paused = false;
   let saved, sync, desktop=[], queued=new Map();
   function track() {
     try { localStorage.setItem(sync.inbox,JSON.stringify([...queued.keys()])); } catch {}
@@ -17,6 +39,8 @@ export function syncControls() {
     driveSession:'', driveAccount:'', driveSearched:'', pdfsPending:false, waitingFolder:'', latestPdf:'',
     driveClient:saved?.client || configID, driveMode:saved?.mode==='folder'?'folder':'api',
     canPick:!!window.showDirectoryPicker, origin:location.origin, driveChoices:[], driveWaiting:false,
+    // paired: this browser holds a desktop pairing. pairArrived: it came with this page load.
+    paired:!!pair, pairArrived:arrived,
     driveReady() { return validClient(this.driveClient.trim()); },
     driveStatus() {
       if (this.driveError) return 'Check Drive';
@@ -33,38 +57,84 @@ export function syncControls() {
       if (this.waitingFolder) return 'Folder found';
       return this.driveSession ? 'Waiting for desktop' : 'Not connected';
     },
+    // Start following the desktop. Returns a promise that settles after the first attempt,
+    // so the app can open straight on the desktop library instead of the sample.
     initSync() {
       const refresh = () => {
-        if (!document.hidden && (this.mirror || (source && this.modal==='drive' && !this.driveChoices.length))) this.refreshDrive();
+        if (document.hidden) return;
+        if (!source) this.followDesktop();
+        else if (this.mirror || (this.driveVisible() && !this.driveChoices.length)) this.refreshDrive();
       };
       document.addEventListener('visibilitychange',refresh);
       window.addEventListener('online',refresh);
       window.addEventListener('pagehide',()=>{ if (source) this.disconnected(); });
-      if (location.hash==='#drive') this.show('drive');
+      // A page restored from the back/forward cache lost its session in pagehide.
+      window.addEventListener('pageshow',event=>{ if (event.persisted) this.followDesktop(); });
+      // A pairing link pasted into a tab that is already open: take it and follow the new pairing.
+      window.addEventListener('hashchange',()=>{
+        if (!location.hash.startsWith('#pair=')) return;
+        const next = loadPairing();
+        if (source) this.disconnected();
+        if (next.pair) { pair=next.pair; this.paired=true; }
+        this.driveError=next.broken?incomplete:'';
+        this.show('drive');
+        if (!next.broken) this.followDesktop(true);
+      });
+      if (broken) this.driveError=incomplete;
+      return this.followDesktop();
     },
-    async connectDrive(local=false) {
+    // Never switch libraries behind an import or editor. A manual connection searches only
+    // while its panel is open. A paired browser also follows when no dialog is open.
+    driveVisible() {
+      return this.mirror || this.modal==='drive' || (this.driveSession==='paired' && !this.modal);
+    },
+    // Connect with the stored pairing. Safe to call at any time; does nothing when unpaired or busy.
+    // asked: the user requested it, which also ends a pause started by leaveDesktop().
+    async followDesktop(asked=false) {
+      if (asked) paused=false;
+      if (!pair || paused || source || this.syncing || this.mirror) return;
+      return this.connectDrive(false,pair);
+    },
+    // Switch to the browser library for now. The pairing stays, so the next visit follows the desktop again.
+    leaveDesktop() {
+      paused=true;
+      this.disconnected();
+    },
+    forgetPairing() {
+      pair=null; this.paired=false;
+      try { localStorage.removeItem(pairKey); } catch {}
+    },
+    // The user's own decision to stop following the desktop on this browser.
+    unpair() {
+      this.forgetPairing();
+      this.disconnected();
+    },
+    async connectDrive(local=false, pairing=null) {
       if (this.syncing || this.mirror) return;
       this.closeSource();
       this.driveError=''; this.syncing=true;
       const run = generation;
       try {
         const client = this.driveClient.trim();
-        const session = local ? await folderSource() : await authorize(client,this.driveMode);
+        const session = pairing ? await paired(pairing) : local ? await folderSource() : await authorize(client,this.driveMode);
         if (run!==generation) { session.close(); return; }
         source = session;
-        this.driveSession=local?'local':'google';
-        // Never switch libraries behind an import or editor. Only search while
-        // the connection panel is open, then refresh an active library normally.
+        this.driveSession=pairing?'paired':local?'local':'google';
+        // While the library is not there yet, look for it every 15 seconds.
         refreshTimer=setInterval(()=>{
-          if (!document.hidden && navigator.onLine && this.modal==='drive' && !this.driveChoices.length) this.refreshDrive();
+          if (!document.hidden && navigator.onLine && this.driveVisible() && !this.driveChoices.length) this.refreshDrive();
         },15000);
         if (!local) {
-          try { localStorage.setItem(localKey,JSON.stringify({client,mode:this.driveMode})); } catch {}
+          if (!pairing) try { localStorage.setItem(localKey,JSON.stringify({client,mode:this.driveMode})); } catch {}
           session.account().then(name=>{ if (run===generation) this.driveAccount=name; }).catch(()=>{});
-          expiryTimer = setTimeout(()=>this.disconnected('Session expired. Sign in again.'),session.expires-Date.now());
+          // A paired session renews its own access. A manual sign-in ends with its token.
+          if (!session.renews) expiryTimer = setTimeout(()=>this.disconnected('Session expired. Sign in again.'),session.expires-Date.now());
         }
       } catch(e) {
-        if (run===generation && e.name!=='AbortError') this.driveError=e.message;
+        if (run===generation && e.name!=='AbortError') {
+          if (e instanceof Unpaired) this.forgetPairing();
+          this.driveError=e.message;
+        }
         return;
       } finally { if (run===generation) this.syncing=false; }
       return this.refreshDrive();
@@ -75,7 +145,7 @@ export function syncControls() {
       this.syncing=true;
       try {
         const choices = await source.libraries();
-        if (run!==generation || (!this.mirror && this.modal!=='drive')) return;
+        if (run!==generation || !this.driveVisible()) return;
         this.driveSearched=time(Date.now());
         this.waitingFolder=''; this.latestPdf='';
         const key = choice || folder;
@@ -89,7 +159,7 @@ export function syncControls() {
           throw new AccessLost('The selected web library is missing or duplicated. Check the folder and reconnect.');
         if (version!==item.version) {
           const copy = await item.read();
-          if (run!==generation || this.sending || (!this.mirror && this.modal!=='drive')) return;
+          if (run!==generation || this.sending || !this.driveVisible()) return;
           const initial = !this.mirror;
           sync=copy.sync; desktop=copy.papers;
           this.pdfsPending=!!sync.pdfsPending;
@@ -123,6 +193,7 @@ export function syncControls() {
       } catch (e) {
         if (run!==generation) return;
         if (e instanceof AccessLost || (e instanceof LibraryUnavailable && this.mirror)) {
+          if (e instanceof Unpaired) this.forgetPairing();
           this.disconnected(e.message || 'The connected library is no longer available. Check the desktop folder and reconnect.');
         } else if (e instanceof LibraryUnavailable) {
           this.driveSearched=time(Date.now());
@@ -189,7 +260,8 @@ export function syncControls() {
       this.insight=window.insightsPart().insight;
       this.current=null;
       this.sidebar();
-      if (this.items.length) this.openInsight('overview');
+      // While the app is still starting, init() opens the requested view once it is visible.
+      if (this.items.length && this.ready) this.openInsight('overview');
     },
     closeSource() {
       generation++;

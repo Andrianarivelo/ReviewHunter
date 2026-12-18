@@ -3,6 +3,8 @@ import {createStore,get,set} from 'idb-keyval';
 import {normalize,parseText,readPDF,uniqueItems,fetchDOI,selectScope} from './library.js';
 
 const storage = createStore('reviewhunter-web-v1','library');
+// Longest wait for a paired desktop library before the page shows the browser library instead.
+const PAIRED_BOOT_MS = 20000;
 let worker, pending, toastTimer, pdfUrl;
 const raw = x => Alpine.raw(x);
 const distinct = list => [...new Set(list)].filter(Boolean).sort((a,b)=>a.localeCompare(b));
@@ -76,8 +78,12 @@ window.reviewApp = () => ({
     } catch { this.localError = 'Browser storage is unavailable. Enable site data to save papers.'; }
     if (this.demo) await this.loadSample();
     this.sidebar();
+    // A paired browser opens the desktop library directly. Give the first connection a few
+    // seconds before showing anything, so the sample library does not flash first.
+    await Promise.race([this.initSync(), new Promise(done=>setTimeout(done,PAIRED_BOOT_MS))]);
     this.ready = true;
-    this.initSync();
+    // A pairing link that could not open the library yet shows why. "#drive" opens the panel.
+    if ((this.pairArrived && !this.mirror) || location.hash==='#drive') this.show('drive');
     // Public links identify a view only. Library IDs and search terms stay local.
     const linkedView=()=>this.insightKinds.find(v=>location.hash==='#insights/'+v.id)?.id;
     window.addEventListener('hashchange',()=>{
@@ -145,7 +151,7 @@ window.reviewApp = () => ({
     return save();
   },
   async switchMode() {
-    if (this.mirror) return this.disconnected();
+    if (this.mirror) return this.leaveDesktop();
     this.modeMenu=false;
     const target = !this.demo;
     if (target) await this.loadSample();

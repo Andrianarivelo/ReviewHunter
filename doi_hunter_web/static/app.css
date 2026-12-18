@@ -507,4 +507,9 @@ body { font-feature-settings: "cv11", "ss01"; letter-spacing: -.003em; backgroun
 .drive-step-link { padding:8px 12px; background:rgba(34,146,197,.07); border-radius:9px; }
 .drive-step-link:hover { background:rgba(34,146,197,.14); }
 .web-setup:focus-visible { outline:2px solid #269fd6; }
+/* Pairing code: always dark on white so a phone camera can read it in both themes. */
+.web-pairing { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; padding:12px; border:1px solid rgba(34,146,197,.3); border-radius:9px; }
+.web-qr { flex:0 0 auto; max-width:100%; border-radius:8px; overflow:hidden; background:#fff; line-height:0; }
+.web-qr svg { display:block; max-width:100%; height:auto; shape-rendering:crispEdges; }
+.web-pairing > div:last-child { flex:1 1 220px; min-width:0; }
 .web-setup-note { font-size:13px; padding:10px 12px; line-height:1.55; border-left:3px solid #239cd0; border-radius:4px; background:rgba(34,146,197,.09); }

@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-2.13.2-blue)](https://github.com/Andrianarivelo/ReviewHunter)
+[![Version](https://img.shields.io/badge/version-2.14.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Issues](https://img.shields.io/github/issues/Andrianarivelo/ReviewHunter)](https://github.com/Andrianarivelo/ReviewHunter/issues)
 [![Size](https://img.shields.io/github/repo-size/Andrianarivelo/ReviewHunter.svg)](https://github.com/Andrianarivelo/ReviewHunter)
@@ -18,8 +18,9 @@ personal library. The GitHub Pages edition runs in your browser and works offlin
 download. No installation or running desktop server is required. Papers stay in this browser profile.
 Use **Library settings → Export JSON** to back up your references and notes. Save original PDFs separately.
 
-**Sync your desktop library through Google Drive.** Enable **Web library** in **Settings → Google Drive & Backup**,
-then [connect Drive on the web](https://andrianarivelo.com/ReviewHunter/#drive). Browse papers and PDFs,
+**Sync your desktop library through Google Drive.** In **Settings → Google Drive & Backup**, click
+**Open my library online**: the desktop turns sync on and opens the website already connected, with nothing to
+set up there. **Pair a phone** shows a code to scan. Browse papers and PDFs,
 recompute Insights and send edits back to desktop. My library in the browser stays separate.
 [Set up two-way sync](https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#desktop-sync) · [Browser features, limits and build instructions](https://github.com/Andrianarivelo/ReviewHunter/tree/main/pages).
 

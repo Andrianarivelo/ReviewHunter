@@ -7,39 +7,42 @@
 - Import BibTeX, RIS, JSON (including CSL JSON), PDF or CSV. CSV needs a `title` column. Optional columns include `authors`, `year`, `journal`, `doi`, `abstract`, `keywords`, `collections` and `note`. Separate names and collection labels with semicolons. Duplicate DOIs and matching title/year combinations are skipped.
 - DOI lookup sends the requested identifier to Crossref. It requires a connection. Local PDF extraction uses PDF.js. Image-only scans need OCR. Verify the title and authors after import.
 - Open a paper to edit it, write notes, copy the reference or see the PDF. Choose **Library settings → Export JSON** for a portable copy of metadata, notes and extracted text. Retain the original PDF files separately.
-- IndexedDB storage belongs to this browser profile and site origin. Other scripts served from that origin can access it. Clearing site data, private browsing or storage eviction can remove it. Desktop sync is optional and opens a separate library.
+- IndexedDB storage belongs to this browser profile and site origin. Other scripts served from that origin can access it, and a desktop pairing if this browser holds one. Clearing site data, private browsing or storage eviction can remove it. Desktop sync is optional and opens a separate library.
 - The service worker caches only the built app and public sample. Let the first online visit finish caching before going offline. After deployment, close older app tabs and reopen to use the new version.
 
 ## Desktop sync
 
 **Use one desktop as the library owner.** It sends a private copy to Google Drive, receives edits from other devices and checks for changes every two minutes while running. The web app checks once a minute while visible and when you return to it. Google Drive may take longer to transfer files. You can read the last synced copy while the desktop is off. New web edits wait in Drive until the desktop runs again.
 
-### 1. Enable the desktop library
+### Set up in one click
 
-1. Back up your library. If your desktop app has no **Web library** card, [download the current desktop source with installers](https://github.com/Andrianarivelo/ReviewHunter/archive/refs/heads/main.zip) and extract it. Run `Install-ReviewHunter.bat` on Windows, `Install ReviewHunter.command` on macOS, or `bash install.sh` on Linux from that folder. Restart ReviewHunter.
-2. Open **Settings → Google Drive & Backup**. Choose one connection below. Use your own Google account and keep all sync folders private.
-3. In **Web library**, choose whether to include attached PDFs and indexed text. Click **Enable web sync**. Wait for the first paper count. If using Drive for desktop, also wait for Google Drive to finish uploading. Use **Sync now** in the Web library card for an immediate check. **Back up to Drive** creates backups independently. It does not activate the web library. The current desktop publishes papers before uploading PDF copies, so you can read them during the first upload.
+Everything is configured in the desktop app. The website needs no client ID, no connection type and no Google sign-in.
+
+1. In the desktop app, open **Settings → Google Drive & Backup**. In the **Google Drive API** card, connect your Google account once (**Set up...** lists the steps). Publish the OAuth app as described there, otherwise Google ends the access after 7 days.
+2. In **Web library**, click **Open my library online**. The desktop turns sync on, sends your papers to a private Drive folder and opens the website already connected.
+3. For a phone or another computer, click **Pair a phone** and scan the code with the camera.
+
+A paired browser reconnects by itself on every visit and keeps its access up to date. The current desktop publishes papers before uploading PDF copies, so you can read them during the first upload. **Sync now** in the Web library card forces an immediate check. **Back up to Drive** creates backups independently.
+
+**What pairing shares.** The link and the QR code carry the Drive access of your desktop app: its OAuth client and a refresh token with the `drive.file` scope, which covers only the files ReviewHunter created in your Drive (web library, backups and PDF copies). Treat them like a password and use them only on your own devices. The code travels in the part of the address after `#`, which browsers never send to a server. The website removes it from the address bar at once and keeps it in this browser's storage for this site. **Unpair this browser** deletes it. On desktop, **Google Drive API → Disconnect** revokes the access for every paired browser. After reconnecting the same Google account the library folder is reused, so nothing is uploaded twice. Click **Open my library online** again to pair.
+
+### Connect by hand
+
+Use this when the desktop only has a **Google Drive for desktop** folder (no linked account), or if you prefer a Google sign-in on the website. On desktop, click **Enable web sync** in the Web library card. On the website, open **Connect Drive → Connect by hand instead**.
 
 | Desktop connection | Choose this on the website | Google access |
 | --- | --- | --- |
 | **Google Drive API** | Google Drive API | `drive.file` allows read and write access to files associated with the app. Create the desktop and web OAuth clients in **the same Google Cloud project**. This option limits access to app files. |
 | **Google Drive for desktop** | Google Drive for desktop | Set the desktop folder to the **root of your private My Drive**. The web app needs `drive.readonly` to find desktop-created files, which grants read access to all of Drive. It also needs `drive.file` to create its own inbox for web edits. Google classifies broad Drive read access as a restricted scope. |
-| A computer with the synced folder already mounted | Open a synced folder instead | In a browser with directory access, select the `ReviewHunter Web …` folder and allow read and write access. No web OAuth client needed. Skip step 2. |
+| A computer with the synced folder already mounted | Open a synced folder instead | In a browser with directory access, select the `ReviewHunter Web …` folder and allow read and write access. No web OAuth client needed. |
 
-### 2. Set up Google sign-in once
+1. In [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com), select your project and enable the **Google Drive API**. Set up **Google Auth Platform**. For personal use in testing, add your Google account under [Audience → Test users](https://console.cloud.google.com/auth/audience). Under **Data access**, enable the scopes in the table for your connection.
+2. In [Clients](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**. Under **Authorized JavaScript origins** add `https://andrianarivelo.com` with no path or trailing slash. If you host your own copy, use the exact origin shown in the app. The web app uses a popup and needs no redirect URI.
+3. Paste the **public client ID** ending in `.apps.googleusercontent.com` on the website, choose the connection and click **Connect with Google**. Allow popups and choose the same account. If several private libraries are found, select the folder shown on desktop.
 
-1. In [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com), select your project and enable the **Google Drive API**.
-2. Set up **Google Auth Platform**. For personal use in testing, add your Google account under [Audience → Test users](https://console.cloud.google.com/auth/audience). Under **Data access**, enable the scopes in the table for your connection. Workspace administrators can restrict these permissions.
-3. In [Clients](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**. Under **Authorized JavaScript origins** add `https://andrianarivelo.com` with no path or trailing slash. If you host your own copy, use the exact origin shown in the app. The web app uses a popup and needs no redirect URI.
-4. Copy the **public client ID** ending in `.apps.googleusercontent.com`. Keep the desktop JSON, client secrets, tokens and your private folder contents out of GitHub and the web form.
+With a manual connection the browser remembers your public client ID, connection type and pending receipt IDs. Google authorization stays in memory: reconnect after reloading or when the access token expires. **Disconnect** leaves your Google account signed in to Google and returns to your browser library. Revoke app access in your [Google account](https://myaccount.google.com/connections) if needed. On a shared computer, close any Drive PDF tabs and sign out of Google as well.
 
-### 3. Connect on a phone or another computer
-
-Open [Desktop sync](https://andrianarivelo.com/ReviewHunter/#drive) or choose **Connect Drive**. Select the connection from step 1, paste the public Web client ID and click **Connect with Google**. Allow popups and choose the same account. If several private libraries are found, select the folder shown on desktop.
-
-The browser remembers your public client ID, connection type and pending receipt IDs. Google authorization stays in memory. Reconnect after reloading or when the access token expires. **Disconnect** leaves your Google account signed in to Google and returns to your browser library. Revoke app access in your [Google account](https://myaccount.google.com/connections) if needed. On a shared computer, close any Drive PDF tabs and sign out of Google as well.
-
-Site owners can optionally set the GitHub Actions **repository variable** `REVIEWHUNTER_GOOGLE_CLIENT_ID` to a public Web client ID and rerun **ReviewHunter Pages** to prefill the field. This value becomes public in the bundle.
+Site owners can optionally set the GitHub Actions **repository variable** `REVIEWHUNTER_GOOGLE_CLIENT_ID` to a public Web client ID and rerun **ReviewHunter Pages** to prefill the manual field. This value becomes public in the bundle.
 
 ### What changes in each direction
 
@@ -52,7 +55,9 @@ Site owners can optionally set the GitHub Actions **repository variable** `REVIE
 
 ### Troubleshooting
 
-If Google Drive shows **Connected** but Web library shows **Waiting for desktop**, open the desktop **Web library** card and enable it. The site checks every 15 seconds while this panel is open. **Folder found** means the web folder exists but its private library file is not available yet. Earlier desktop versions send PDF copies first. Keep the desktop app running and look for the latest PDF time on the web. **Check now** repeats the search without asking you to sign in again.
+If the website says **This browser is no longer paired**, Google access was disconnected or has expired on desktop (after 7 days while the OAuth app is in Testing). Reconnect the account in the Google Drive API card, then click **Open my library online** again.
+
+With a manual connection: if Google Drive shows **Connected** but Web library shows **Waiting for desktop**, open the desktop **Web library** card and enable it. The site checks every 15 seconds while this panel is open. **Folder found** means the web folder exists but its private library file is not available yet. Earlier desktop versions send PDF copies first. Keep the desktop app running and look for the latest PDF time on the web. **Check now** repeats the search without asking you to sign in again.
 
 If sign-in fails, check the exact JavaScript origin, test user and Drive API project. For a missing library, verify that both sides use the same connection type and account, and the folder and files belong to you and are unshared. A standalone CSV export or a desktop backup cannot serve as a sync library. After changing Google accounts, disconnect the desktop API and explicitly enable web sync again. If a browser still shows the old interface, close older tabs and reopen the site after the service worker updates.
 

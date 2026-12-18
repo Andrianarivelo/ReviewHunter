@@ -1080,6 +1080,19 @@ def web_enable(body: WebSyncIn, request: Request) -> dict:
         raise HTTPException(400, str(exc)) from exc
 
 
+@router.post("/drive/web/pair")
+def web_pair(body: WebSyncIn, request: Request) -> dict:
+    """One action for the whole setup: enable web sync and return the private pairing link.
+
+    The link is a credential. It is only ever returned here, to the local interface.
+    """
+    try:
+        return web_sync.pairing(pdfs=body.pdfs, text=body.text,
+                                on_change=lambda data: _publish(request, "web_sync", data))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/drive/web/sync")
 def web_publish(request: Request) -> dict:
     return web_sync.start(on_change=lambda data: _publish(request, "web_sync", data))
@@ -1135,7 +1148,9 @@ def drive_connect() -> dict:
 
 @router.post("/drive/api/disconnect")
 def drive_disconnect() -> dict:
-    if config.get_settings().get("drive_mode") == "api":
+    if web_sync.uses_api():
+        # Revoking the grant also unpairs every browser. The library folder is kept and
+        # reused when the same Google account is connected again.
         web_sync.pause(reset=True)
     return gdrive.disconnect_api()
 

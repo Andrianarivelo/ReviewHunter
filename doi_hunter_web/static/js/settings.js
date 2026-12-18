@@ -3,6 +3,9 @@
  * desktop folder mode and the API mode, automatic backups, restore), Browser connector,
  * Word add-in, Advanced (paths, full-text index).
  */
+/** Screen pixels per QR module of the phone pairing code (larger = easier to scan). */
+const QR_MODULE_PX = 5;
+
 window.settingsPart = function settingsPart() {
   return {
     settings: {},
@@ -12,6 +15,8 @@ window.settingsPart = function settingsPart() {
     drive: null,
     driveBusy: false,
     webPdfs: true, webText: true, webPoll: null, webBusy:false,
+    /** Pairing code for a phone: SVG markup of the QR code and the private link behind it. */
+    webQr: '', webLink: '', qrEncoder: null,
     driveAccount:'', driveActivityRequest:0, driveAccountRequest:0, driveStatusError:'',
     driveWizard: { mode: '', step: 1, root: '', papersInDrive: true },
     backups: [],
@@ -166,6 +171,63 @@ window.settingsPart = function settingsPart() {
         this.pollWebSync();
       } catch (e) { this.toast(e.message, 'error'); }
       finally { this.webBusy = false; }
+    },
+    /**
+     * One action for the whole web setup. The server turns sync on if needed and returns a
+     * private link that carries this app's Drive access. The online app then needs no setup.
+     * @param {'open'|'phone'} target Open it in this browser, or show a QR code to scan.
+     */
+    async pairWeb(target) {
+      // Browsers block windows opened after an await: reserve the tab inside the click.
+      const tab = target === 'open' ? window.open('about:blank', '_blank') : null;
+      if (tab) tab.opener = null;
+      this.webBusy = true;
+      try {
+        const { link, web } = await api.post('/api/drive/web/pair', { pdfs: this.webPdfs, text: this.webText });
+        this.drive.web = web;
+        if (target === 'phone') {
+          await this.loadQrEncoder();
+          // Level L keeps the code coarse enough to scan from a screen; 0 picks the smallest size.
+          // Whole pixels per module and the standard quiet zone of four modules keep it sharp.
+          const code = window.qrcode(0, 'L');
+          code.addData(link);
+          code.make();
+          this.webQr = code.createSvgTag({ cellSize: QR_MODULE_PX, margin: 4 * QR_MODULE_PX });
+          this.webLink = link;
+        } else if (tab) {
+          tab.location.replace(link);
+        } else {
+          // Pop-up blocked: offer the same link as a button instead.
+          this.webLink = link;
+          this.toast('Your browser blocked the new tab. Use the "Open the paired tab" button.', 'info', 8000);
+        }
+        // Pairing may have switched the connection to the Drive API: refresh both views.
+        // (Replacing this.drive restarts the progress polling through the section's x-effect.)
+        await Promise.all([this.loadDrive(), this.loadSettings()]);
+      } catch (e) {
+        tab?.close();
+        this.toast(e.message, 'error', 9000);
+      } finally { this.webBusy = false; }
+    },
+    /** Load the vendored QR encoder (static/vendor/qrcode.js) the first time it is needed. */
+    loadQrEncoder() {
+      if (window.qrcode) return Promise.resolve();
+      this.qrEncoder ??= new Promise((resolve, reject) => {
+        const tag = document.createElement('script');
+        tag.src = '/static/vendor/qrcode.js';
+        tag.onload = resolve;
+        tag.onerror = () => { this.qrEncoder = null; reject(new Error('Could not load the QR code generator.')); };
+        document.head.append(tag);
+      });
+      return this.qrEncoder;
+    },
+    /** Remove the pairing code and link from the page. */
+    hidePairing() { this.webQr = ''; this.webLink = ''; },
+    async copyPairing() {
+      try {
+        await navigator.clipboard.writeText(this.webLink);
+        this.toast('Private link copied. Paste it only into your own browser.', 'ok', 7000);
+      } catch { this.toast('Clipboard access is unavailable.', 'error'); }
     },
     driveSummary() {
       const d = this.drive;

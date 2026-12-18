@@ -1604,7 +1604,7 @@
               <span class="status-dot" :class="drive?.web?.error || !drive?.web?.enabled ? 'warn' : 'on'"></span>
               <span>
                 <b class="block text-sm" x-text="'Web library · '+webStatus()"></b>
-                <span class="text-xs text-ink-500" x-text="drive?.web?.enabled ? (drive.web.error?'Check sync settings':'Checks every 2 minutes') : 'Enable web sync below'"></span>
+                <span class="text-xs text-ink-500" x-text="drive?.web?.enabled ? (drive.web.error?'Check sync settings':'Checks every 2 minutes') : drive?.web?.via==='api' ? 'Open my library online below' : 'Enable web sync below'"></span>
               </span>
             </button>
             <button x-show="drive && drive.mode !== 'none'" @click="disableDrive()" :disabled="webBusy || driveBusy" class="action-secondary h-8 px-3 text-xs">Stop using Drive</button>
@@ -1683,20 +1683,20 @@
               <span class="status-dot" :class="drive?.web?.error ? 'warn' : drive?.web?.enabled ? 'on' : 'idle'"></span>
               <span class="font-semibold">Web library</span>
               <span class="type-pill" x-text="webStatus()"></span>
-              <a class="ml-auto text-accent-600 text-xs" href="https://andrianarivelo.com/ReviewHunter/#drive" target="_blank" rel="noopener">Open ReviewHunter online</a>
             </div>
-            <p x-show="drive?.mode!=='none' && !drive?.web?.enabled" class="web-setup-note">Drive backups are separate. Click <b>Enable web sync</b> to open your papers and Insights online. You can start while a backup runs.</p>
+            <p x-show="drive?.web?.via==='api' && !drive?.web?.enabled" class="web-setup-note">One click sets everything up: <b>Open my library online</b> turns sync on and opens your papers and Insights in the browser. Nothing to configure on the website.</p>
+            <p x-show="drive?.web?.via==='folder' && !drive?.web?.enabled" class="web-setup-note">Drive backups are separate. Click <b>Enable web sync</b> to send your papers and Insights to Drive. To open them online in one click, connect a Google account in the <b>Google Drive API</b> card.</p>
             <p class="text-xs text-ink-500 leading-relaxed">Every two minutes while running, ReviewHunter syncs papers, abstracts, collections, tags, stars and web notes through a private folder in My Drive. Web edits apply automatically, including moves to Trash. Other notes and settings stay on desktop.</p>
-            <p x-show="drive?.mode==='none'" class="text-xs text-ink-500">First set up a Google Drive connection above. Use your private My Drive root for folder mode.</p>
-            <template x-if="drive?.web && drive.mode!=='none'">
+            <p x-show="drive?.web && !drive.web.via" class="text-xs text-ink-500">First connect a Google account in the <b>Google Drive API</b> card above. The online library then follows this app by itself.</p>
+            <template x-if="drive?.web?.via">
               <div class="text-xs space-y-2">
-                <p role="status" x-show="drive.mode==='api' && !drive.api.connected">Reconnect your Google account above to enable web sync.</p>
+                <p role="status" x-show="drive.web.via==='api' && !drive.api.connected">Google access has expired. Reconnect your Google account in the Google Drive API card.</p>
                 <div class="flex flex-wrap gap-3">
                   <label class="set-row"><input type="checkbox" class="rounded" x-model="webPdfs" :disabled="drive.web.enabled">Copy attached PDFs</label>
                   <label class="set-row"><input type="checkbox" class="rounded" x-model="webText" :disabled="drive.web.enabled">Include indexed text for Insights</label>
                 </div>
-                <p class="text-ink-500 leading-relaxed">Use a private My Drive root. Anyone with access to the web and inbox folders could read papers or submit edits. PDF copies use extra space. Pausing leaves the folders and pending changes in Drive.</p>
-                <p class="web-setup-note" role="status" x-show="drive.web.enabled && drive.web.checked && !drive.web.error" x-text="drive.mode==='desktop'?'Web library saved. Wait for Drive for desktop to finish uploading, then check the website.':drive.web.preparing?'Papers are ready online. PDF copies will follow.':'Web library ready. Open ReviewHunter online with this Google account.'"></p>
+                <p class="text-ink-500 leading-relaxed" x-text="drive.web.via==='api' ? 'The web folder stays private in your Drive. PDF copies use extra space. Pausing leaves the folder and pending changes in Drive.' : 'Use a private My Drive root. Anyone with access to the web and inbox folders could read papers or submit edits. PDF copies use extra space. Pausing leaves the folders and pending changes in Drive.'"></p>
+                <p class="web-setup-note" role="status" x-show="drive.web.enabled && drive.web.checked && !drive.web.error" x-text="drive.web.via==='folder'?'Web library saved. Wait for Drive for desktop to finish uploading, then check the website.':drive.web.preparing?'Papers are ready online. PDF copies will follow.':'Web library ready. Paired browsers follow it by themselves.'"></p>
                 <div class="font-medium" x-show="drive.web.folder" x-text="drive.web.folder"></div>
                 <p x-show="drive.web.checked" x-text="drive.web.checked ? drive.web.count+(drive.web.count===1?' paper':' papers')+' · '+drive.web.copies+' PDFs · Last checked '+new Date(drive.web.checked).toLocaleString() : ''"></p>
                 <p x-show="drive.web.missing" x-text="drive.web.missing+' unavailable PDF files skipped. Check the original files.'"></p>
@@ -1712,9 +1712,27 @@
                 <p x-show="drive.web.busy" role="status" x-text="drive.web.progress || 'Starting…'"></p>
                 <p x-show="drive.web.error" role="alert" class="text-red-600" x-text="drive.web.error"></p>
                 <div class="flex flex-wrap items-center gap-2">
-                  <button class="action-primary h-8 px-3 text-xs" @click="webSync(drive.web.enabled?'sync':'enable')" :disabled="webBusy || drive.web.busy || (drive.mode==='api' && !drive.api.connected)" x-text="drive.web.busy ? 'Syncing…' : drive.web.enabled ? 'Sync now' : 'Enable web sync'"></button>
+                  <!-- Drive API: one action enables sync and pairs the browser. -->
+                  <button class="action-primary h-8 px-3 text-xs" x-show="drive.web.via==='api'" @click="pairWeb('open')" :disabled="webBusy || !drive.api.connected" x-text="webBusy ? 'Preparing…' : 'Open my library online'"></button>
+                  <button class="action-secondary h-8 px-3 text-xs" x-show="drive.web.via==='api'" @click="webQr ? hidePairing() : pairWeb('phone')" :disabled="webBusy || !drive.api.connected" x-text="webQr ? 'Hide the code' : 'Pair a phone'"></button>
+                  <!-- Drive for desktop folder: sync only, the website is connected by hand. -->
+                  <button class="action-primary h-8 px-3 text-xs" x-show="drive.web.via==='folder' && !drive.web.enabled" @click="webSync('enable')" :disabled="webBusy || drive.web.busy">Enable web sync</button>
+                  <button class="action-secondary h-8 px-3 text-xs" x-show="drive.web.enabled" @click="webSync('sync')" :disabled="webBusy || drive.web.busy" x-text="drive.web.busy ? 'Syncing…' : 'Sync now'"></button>
                   <button class="action-secondary h-8 px-3 text-xs" x-show="drive.web.enabled" @click="webSync('pause')" :disabled="webBusy">Pause</button>
-                  <a class="text-accent-600 ml-1" href="https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#desktop-sync" target="_blank" rel="noopener">Set up Google sign-in</a>
+                  <a class="text-accent-600 ml-1" x-show="drive.web.via==='folder'" href="https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#connect-by-hand" target="_blank" rel="noopener">Connect the website by hand</a>
+                </div>
+                <!-- Pairing code for a phone, or the link when a pop-up was blocked. -->
+                <div class="web-pairing" x-show="webLink">
+                  <div class="web-qr" x-show="webQr" x-html="webQr" role="img" aria-label="QR code that pairs a phone with this library"></div>
+                  <div class="space-y-2">
+                    <p class="font-semibold" x-text="webQr ? 'Scan with your phone camera' : 'Private pairing link'"></p>
+                    <p class="text-ink-500 leading-relaxed">It opens your library in the phone browser and keeps it paired. This code is a key to the files ReviewHunter keeps in your Google Drive: show it only to your own devices. To cancel every paired device, click <b>Disconnect</b> in the Google Drive API card.</p>
+                    <div class="flex flex-wrap gap-2">
+                      <a class="action-primary h-8 px-3 text-xs inline-flex items-center" x-show="!webQr" :href="webLink" target="_blank" rel="noopener noreferrer" @click="$nextTick(()=>hidePairing())">Open the paired tab</a>
+                      <button class="action-secondary h-8 px-3 text-xs" @click="copyPairing()">Copy private link</button>
+                      <button class="action-secondary h-8 px-3 text-xs" @click="hidePairing()">Hide</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </template>
