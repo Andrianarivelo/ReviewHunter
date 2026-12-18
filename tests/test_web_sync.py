@@ -293,7 +293,7 @@ def link_google(monkeypatch, account="owner"):
 def decode(link):
     """Read a pairing link the way the online app does."""
     address, code = link.split("#pair=")
-    assert address == web_sync.SITE
+    assert address == web_sync.SITE + web_sync.PAIR_PAGE
     version, client, secret, token, folder = [unquote(field) for field in code.split(",")]
     return {"v": int(version), "client": client + ".apps.googleusercontent.com", "secret": secret,
             "token": token, "folder": folder}
@@ -311,7 +311,8 @@ def test_pairing_is_one_action_from_local_only(desktop, monkeypatch):
     assert state["enabled"] and not state["error"] and state["count"] == 1
     assert decode(result["link"]) == {"v": 1, "client": GRANT["client_id"], "secret": GRANT["client_secret"],
                                       "token": GRANT["refresh_token"], "folder": "folder"}
-    assert config.get_settings()["drive_mode"] == "api"
+    # Storage and backups stay "Local only": opening the library online is not a backup choice.
+    assert config.get_settings()["drive_mode"] == "none"
     # The credential is only in the link: never in what the interface polls or stores.
     public = json.dumps([result["web"], web_sync.status(), web_sync._read()])
     assert GRANT["refresh_token"] not in public and GRANT["client_secret"] not in public
@@ -397,3 +398,52 @@ def test_reconnecting_google_keeps_or_replaces_the_library(desktop, monkeypatch,
     other = web_sync._read()
     assert grant["folder"] == other["folder_id"] == "other-folder"
     assert other["account"] == "someone-else" and other["folder"] not in (first["folder"], replaced["folder"])
+
+
+def test_disconnect_cancels_the_grant_and_reports_it(desktop, monkeypatch):
+    """Disconnect is the only way to cut off paired browsers, so it must say whether it worked."""
+    import requests
+
+    sent = []
+
+    def google(answer):
+        """Make the next cancel request end with this HTTP status, or fail when given an error."""
+        def post(url, data=None, timeout=None):
+            sent.append((url, data))
+            if isinstance(answer, Exception):
+                raise answer
+            return SimpleNamespace(status_code=answer, text='{"error": "invalid_token"}' if answer == 400 else "")
+        monkeypatch.setattr(requests, "post", post)
+
+    def linked():
+        # An expired access token on purpose: cancelling must not depend on renewing it first.
+        gdrive._token_path().write_text(json.dumps({"token": "old-access", "refresh_token": "1//refresh-token"}),
+                                        encoding="utf-8")
+
+    # Google confirms. The refresh token itself is sent, in the request body (never in the address).
+    linked()
+    google(200)
+    assert gdrive.disconnect_api() == {"ok": True, "revoked": True}
+    assert sent == [(gdrive.REVOKE_URL, {"token": "1//refresh-token"})]
+    assert not gdrive._token_path().exists()
+
+    # Google already forgot the token: nothing is left to cancel.
+    linked()
+    google(400)
+    assert gdrive.disconnect_api()["revoked"] is True
+
+    # No network: this computer is disconnected, but the user is told browsers may still work.
+    linked()
+    google(requests.ConnectionError("offline"))
+    assert gdrive.disconnect_api() == {"ok": True, "revoked": False}
+    assert not gdrive._token_path().exists()
+
+    # Google refuses for another reason: also reported.
+    linked()
+    google(503)
+    assert gdrive.disconnect_api()["revoked"] is False
+
+    # Nothing linked: nothing to cancel, and no request is made.
+    sent.clear()
+    assert gdrive.disconnect_api() == {"ok": True, "revoked": True}
+    assert sent == []

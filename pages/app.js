@@ -5,6 +5,8 @@ import {normalize,parseText,readPDF,uniqueItems,fetchDOI,selectScope} from './li
 const storage = createStore('reviewhunter-web-v1','library');
 // Longest wait for a paired desktop library before the page shows the browser library instead.
 const PAIRED_BOOT_MS = 20000;
+// After a deployment the page reloads by itself. While a dialog is open it checks again this often.
+const UPDATE_RETRY_MS = 2000;
 let worker, pending, toastTimer, pdfUrl;
 const raw = x => Alpine.raw(x);
 const distinct = list => [...new Set(list)].filter(Boolean).sort((a,b)=>a.localeCompare(b));
@@ -67,7 +69,22 @@ window.reviewApp = () => ({
       this.order==='oldest'?(a.year||Infinity)-(b.year||Infinity):(b.year||0)-(a.year||0));
   },
   async init() {
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>this.toast("Offline caching is unavailable."));
+    if ("serviceWorker" in navigator) {
+      // A new site version took over a page that was running the previous one: reload once so
+      // the page and its cached files match. The first worker to take charge of a page that
+      // came straight from the network (a first visit) changes nothing, so it does not reload.
+      let controlled = !!navigator.serviceWorker.controller, reloading = false;
+      // Never reload behind an open dialog, an import or an edit being sent: wait for it to end.
+      const update = () => (this.modal || this.busy || this.sending) ? setTimeout(update,UPDATE_RETRY_MS) : location.reload();
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{
+        const replaced = controlled;
+        controlled = true;
+        if (!replaced || reloading) return;
+        reloading = true;
+        update();
+      });
+      navigator.serviceWorker.register("./sw.js").catch(()=>this.toast("Offline caching is unavailable."));
+    }
     window.api = {get:(url,params)=>this.analyseScope(url.split('/').pop(),params)};
     try {
       const library = await get('state',storage);

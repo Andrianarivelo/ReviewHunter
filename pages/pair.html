@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>ReviewHunter · Opening your library</title>
+  <link rel="icon" href="./logo.svg">
+  <style>
+    :root { color-scheme:light dark; --ink:#192f2c; --sub:#627370; --base:#f7f8f5; --brand:#166653; }
+    @media (prefers-color-scheme:dark) { :root { --ink:#ecf4ec; --sub:#acbfba; --base:#10211f; --brand:#9bdfc4; } }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; color:var(--ink); background:var(--base);
+           font:15px/1.5 "DM Sans", system-ui, sans-serif; }
+    main { max-width:26rem; padding:1.5rem; text-align:center; }
+    img { width:44px; height:44px; }
+    h1 { margin:.9rem 0 .4rem; font-size:1.05rem; font-weight:600; }
+    p { margin:0; color:var(--sub); }
+    a { color:var(--brand); }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="./logo.svg" alt="">
+    <h1 id="title">Opening your desktop library…</h1>
+    <p id="note">Waiting for the ReviewHunter app on your computer.</p>
+  </main>
+  <script>
+    // The landing page of a pairing. It is never kept by the offline worker, so it always
+    // comes from the network, also in a browser that still runs an older copy of the site.
+    //
+    // It receives the pairing code in one of two ways:
+    //   1. a message from the desktop app, which opened this tab ("Open my library online").
+    //      The code then never appears in an address, so it stays out of the browser history;
+    //   2. the address itself ("pair.html#pair=<code>"), for a QR code or a copied link.
+    // It then makes sure the next page is the current site and hands the code to it.
+
+    // ---- Parameters ----
+    const VERSION = '__VERSION__';             // Site version this page was published with (set by build.mjs).
+    const HANDOFF = 'reviewhunter-pair-new';   // Session key the site reads once (sync.js, loadPairing).
+    const WAIT_MS = 60000;                     // Time left to the desktop app before showing help.
+    // Only the desktop app, which is served from this computer (http or https), may send a code.
+    const DESKTOP = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+
+    let taken = false;                         // A code was accepted: ignore any other.
+
+    /**
+     * Make the next navigation load the current site.
+     * The offline worker keeps one cache per site version. Any cache other than this page's
+     * version means an older copy would answer and ignore the pairing: drop the caches and
+     * the worker. The site installs a fresh worker on its next load.
+     */
+    async function refreshSite() {
+      if (!('serviceWorker' in navigator) || !window.caches) return;
+      const registration = await navigator.serviceWorker.getRegistration('./');
+      if (!registration) return;
+      const prefix = 'reviewhunter:' + registration.scope + ':';
+      const names = (await caches.keys()).filter(name => name.startsWith(prefix));
+      if (names.every(name => name === prefix + VERSION)) return;
+      await Promise.all(names.map(name => caches.delete(name)));
+      await registration.unregister();
+      // The browser's ordinary cache may hold the older files a little longer (the host lets
+      // it keep them ten minutes). Fetch the site's page, and the scripts and styles it names,
+      // past that cache, so that the page which opens next is the current one in every part.
+      const page = await (await fetch('./', {cache: 'reload'})).text();
+      const parts = [...page.matchAll(/(?:src|href)="(\.\/[^"]+\.(?:js|css))"/g)].map(match => match[1]);
+      await Promise.all(parts.map(part => fetch(part, {cache: 'reload'})));
+    }
+
+    /** Keep the code for the site (this tab only), refresh the site if needed, then open it. */
+    async function accept(code) {
+      if (taken) return;
+      taken = true;
+      let address = './';
+      // Without session storage the code travels in the address, which the site strips at once.
+      try { sessionStorage.setItem(HANDOFF, code); } catch { address = './#pair=' + code; }
+      try { await refreshSite(); } catch {}
+      location.replace(address);
+    }
+
+    // 1. From the desktop app. Answer first, so that it stops sending.
+    addEventListener('message', event => {
+      const data = event.data;
+      if (!DESKTOP.test(event.origin) || data?.reviewhunter !== 'pair' || typeof data.code !== 'string') return;
+      event.source?.postMessage({reviewhunter: 'paired'}, event.origin);
+      accept(data.code);
+    });
+
+    // 2. From the address. Remove the code from the address bar and this tab's history at once.
+    function fromAddress() {
+      const link = /^#pair=(.+)$/.exec(location.hash);
+      if (!link) return false;
+      history.replaceState(null, '', location.pathname);
+      accept(link[1]);
+      return true;
+    }
+    addEventListener('hashchange', fromAddress);   // A link pasted while this page waits.
+    if (!fromAddress()) setTimeout(() => {
+      if (taken) return;
+      document.getElementById('title').textContent = 'Nothing arrived from the desktop app';
+      document.getElementById('note').innerHTML = 'In ReviewHunter on your computer, open Settings, ' +
+        'Google Drive &amp; Backup, then press <b>Open my library online</b>. ' +
+        '<a href="./">Go to ReviewHunter online</a>';
+    }, WAIT_MS);
+  </script>
+</body>
+</html>

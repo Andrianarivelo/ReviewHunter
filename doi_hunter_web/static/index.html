@@ -1726,7 +1726,7 @@
                   <div class="web-qr" x-show="webQr" x-html="webQr" role="img" aria-label="QR code that pairs a phone with this library"></div>
                   <div class="space-y-2">
                     <p class="font-semibold" x-text="webQr ? 'Scan with your phone camera' : 'Private pairing link'"></p>
-                    <p class="text-ink-500 leading-relaxed">It opens your library in the phone browser and keeps it paired. This code is a key to the files ReviewHunter keeps in your Google Drive: show it only to your own devices. To cancel every paired device, click <b>Disconnect</b> in the Google Drive API card.</p>
+                    <p class="text-ink-500 leading-relaxed">It opens your library in the phone browser and keeps it paired. This code is a key to the files ReviewHunter keeps in your Google Drive: show it only to your own devices. The device that opens it keeps the link in its browser history. To cancel every paired device, click <b>Disconnect</b> in the Google Drive API card.</p>
                     <div class="flex flex-wrap gap-2">
                       <a class="action-primary h-8 px-3 text-xs inline-flex items-center" x-show="!webQr" :href="webLink" target="_blank" rel="noopener noreferrer" @click="$nextTick(()=>hidePairing())">Open the paired tab</a>
                       <button class="action-secondary h-8 px-3 text-xs" @click="copyPairing()">Copy private link</button>

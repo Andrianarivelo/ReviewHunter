@@ -1,4 +1,5 @@
 import {driveSmoke} from './drive-smoke.mjs';
+import {updateSmoke} from './update-smoke.mjs';
 // Exercise a real project subpath with no API server and without outside services.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -8,26 +9,34 @@ import assert from 'node:assert/strict';
 
 const types = {js:'text/javascript',mjs:'text/javascript',html:'text/html',css:'text/css',
   json:'application/json',wasm:'application/wasm',woff2:'font/woff2',svg:'image/svg+xml'};
+// What the server publishes. The update test swaps the folder (an older site) and the offline
+// worker (a later deployment) to play a returning visitor.
+const site = {root:'dist', worker:null};
 const server = createServer(async (req,res)=>{
   const path = req.url.slice('/ReviewHunter/'.length) || 'index.html';
   if (!req.url.startsWith('/ReviewHunter/') || !/^[a-zA-Z0-9._/-]+$/.test(path) || path.includes('..')) {
     res.writeHead(404).end(); return;
   }
   try {
-    const bytes = await readFile('dist/'+path);
-    res.writeHead(200,{'Content-Type':types[path.split('.').pop()] || 'application/octet-stream'}).end(bytes);
+    const bytes = path==='sw.js' && site.worker ? Buffer.from(site.worker) : await readFile(site.root+'/'+path);
+    // Same freshness as the real host (GitHub Pages): browsers may reuse a file for ten minutes.
+    res.writeHead(200,{'Content-Type':types[path.split('.').pop()] || 'application/octet-stream',
+      'Cache-Control':'max-age=600'}).end(bytes);
   } catch { res.writeHead(404).end(); }
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try {
   const executablePath = process.env.CHROME_BIN || ['/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync);
-  browser = await chromium.launch({executablePath});
+  // Google is unreachable for anything a test does not intercept: no check can leave this machine.
+  browser = await chromium.launch({executablePath,
+    args:['--host-resolver-rules=MAP *.googleapis.com 127.0.0.1, MAP accounts.google.com 127.0.0.1']});
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror',err=>errors.push(err.message));
   const button = name=>page.getByRole('button',{name,exact:true});
-  await page.goto(`http://127.0.0.1:${server.address().port}/ReviewHunter/`);
+  const home = `http://127.0.0.1:${server.address().port}/ReviewHunter/`;
+  await page.goto(home);
   await page.locator('.rh-trend').waitFor();
   await page.waitForFunction(()=>navigator.serviceWorker.controller !== null);
   await page.context().setOffline(true);
@@ -114,6 +123,7 @@ try {
   page.setDefaultTimeout(9000);
   await driveSmoke(page, button);
   assert.deepEqual(errors,[]);
+  await updateSmoke(browser, home, site);
   console.log('Passed subpath, offline, storage, Insights and narrow viewport checks');
 } finally {
   await browser?.close();

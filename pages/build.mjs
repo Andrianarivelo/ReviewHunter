@@ -59,4 +59,8 @@ const files = readdirSync('dist', { recursive:true, withFileTypes:true })
   .map(name=>name.replace(/^\//,'')).sort();
 const hash = createHash('sha256').update(read('offline.js'));
 for (const name of files) hash.update(name).update(readFileSync('dist/' + name));
-write('sw.js', `const version = "${hash.digest('hex').slice(0,20)}";\nconst files = ${JSON.stringify(files)};\n` + read('offline.js'));
+const version = hash.digest('hex').slice(0,20);
+write('sw.js', `const version = "${version}";\nconst files = ${JSON.stringify(files)};\n` + read('offline.js'));
+// The pairing page is written after the list above on purpose: the offline worker must never
+// keep it, so that a browser running an older copy of the site still gets it from the network.
+write('pair.html', read('pair.html').replace('__VERSION__', version));

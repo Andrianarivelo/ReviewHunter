@@ -22,7 +22,7 @@ export async function driveSmoke(page, button) {
     contentType:'text/javascript',body:`window.google={accounts:{oauth2:{initTokenClient:({callback,scope})=>({
       requestAccessToken:()=>{ window.signIns++; callback({scope,access_token:'test-only-token',expires_in:3600}) }})}}}`,
   }));
-  await page.route('https://www.googleapis.com/**',async route=>{
+  await page.context().route('https://www.googleapis.com/**',async route=>{
     const req=route.request(), url=new URL(req.url());
     if (req.method()==='OPTIONS') return route.fulfill({status:204});
     assert.equal(req.headers().authorization,'Bearer test-only-token');
@@ -124,7 +124,7 @@ async function pairSmoke(page, button, expire) {
       stored:JSON.stringify(localStorage)};
   });
   let grants=0, revoked=false;
-  await page.route('https://oauth2.googleapis.com/token',route=>{
+  await page.context().route('https://oauth2.googleapis.com/token',route=>{
     const form=new URLSearchParams(route.request().postData());
     assert.equal(form.get('grant_type'),'refresh_token');
     assert.equal(form.get('refresh_token'),'test-only-refresh');
@@ -137,9 +137,9 @@ async function pairSmoke(page, button, expire) {
   expire(false);
   const home=page.url().split('#')[0];
 
-  // 1. A new tab opened by the desktop app: the library is there when the page appears.
+  // 1. The link of the QR code: the pairing page takes the code, then the library is there.
   await page.goto('about:blank');
-  await page.goto(home+'#pair='+code);
+  await page.goto(home+'pair.html#pair='+code);
   await page.locator('.rh-trend').waitFor();
   let now=await app();
   assert.deepEqual([now.library,now.papers,now.session,now.paired,now.hash,now.dialog,now.gsi],
@@ -192,6 +192,40 @@ async function pairSmoke(page, button, expire) {
   await page.locator('.rh-trend').waitFor();
   assert.notEqual((await app()).library,'Desktop library');
 
+  // The desktop app's own way ("Open my library online"): it opens the pairing page and sends
+  // the code as a message. No address ever contains the code.
+  const [tab]=await Promise.all([page.context().waitForEvent('page'),page.evaluate(()=>{
+    window.pairTab=window.open('pair.html','_blank');
+    window.pairTab.opener=null;
+  })]);
+  const addresses=[];
+  tab.on('framenavigated',frame=>addresses.push(frame.url()));
+  await tab.waitForLoadState();
+  // A message from any other website is ignored: the page keeps waiting.
+  await tab.evaluate(code=>dispatchEvent(new MessageEvent('message',
+    {origin:'https://example.com',data:{reviewhunter:'pair',code}})),code);
+  await tab.waitForTimeout(300);
+  assert.ok(tab.url().endsWith('pair.html'));
+  // The desktop app repeats its message until the page answers.
+  assert.equal(await page.evaluate(code=>new Promise(resolve=>{
+    const tab=window.pairTab;
+    const repeat=setInterval(()=>tab.postMessage({reviewhunter:'pair',code},location.origin),100);
+    addEventListener('message',event=>{
+      if (event.source!==tab || event.data?.reviewhunter!=='paired') return;
+      clearInterval(repeat);
+      resolve(true);
+    });
+  }),code),true);
+  await tab.getByText('Desktop connected · 1 paper').waitFor();
+  now=await tab.evaluate(()=>{
+    const data=Alpine.$data(document.documentElement);
+    return {library:data.libraryName,paired:data.paired,path:location.pathname+location.hash,
+      handoff:sessionStorage.getItem('reviewhunter-pair-new'),stored:localStorage.getItem('reviewhunter-pairing')};
+  });
+  assert.deepEqual(now,{library:'Desktop library',paired:true,path:'/ReviewHunter/',handoff:null,stored:code});
+  assert.ok(addresses.length && addresses.every(address=>!address.includes('pair=')));
+  await tab.close();
+
   // 5. A link pasted into the open tab works too, and leaves the address bar at once.
   await page.goto(home+'#pair='+code);
   await page.getByText('Desktop connected · 1 paper').waitFor();
@@ -212,5 +246,5 @@ async function pairSmoke(page, button, expire) {
   await page.goto(home+'#pair='+code.slice(0,30));
   await page.getByText(/pairing link is incomplete/).waitFor();
   assert.equal((await app()).hash,'');
-  console.log('Passed pairing link, silent reconnection, token renewal, unpairing and revoked access');
+  console.log('Passed pairing link, handover by message, silent reconnection, token renewal, unpairing and revoked access');
 }

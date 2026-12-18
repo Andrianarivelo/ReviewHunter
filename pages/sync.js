@@ -4,24 +4,33 @@ import {AccessLost, LibraryUnavailable, Unpaired, authorize, folderSource, paire
 const localKey = 'reviewhunter-google';
 // The pairing code issued by the desktop app: the only credential this site ever stores.
 const pairKey = 'reviewhunter-pairing';
+const handoffKey = 'reviewhunter-pair-new';   // Written by pair.html, read once here.
 const incomplete = 'This pairing link is incomplete. Open it again from the desktop app.';
 const configID = typeof GOOGLE_WEB_CLIENT !== 'undefined' ? GOOGLE_WEB_CLIENT : '';
 const time = value => new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
 
-// A pairing link ends in "#pair=<code>". It comes from the desktop app ("Open my library
-// online") or from its QR code. The code leaves the address bar and the session history at
-// once, is validated, then kept so that later visits reconnect with no setup.
+// A pairing code comes from the desktop app ("Open my library online") or from its QR code.
+// It normally arrives through pair.html, which leaves it in this tab's session storage; a
+// link ending in "#pair=<code>" on this page is accepted too. The code leaves the address
+// bar and the session at once, is validated, then kept so later visits reconnect with no setup.
 function loadPairing() {
   const link = /^#pair=(.*)$/.exec(location.hash);
-  let pair = null;
+  let code = null, pair = null;
   if (link) {
     history.replaceState(null,'',location.pathname+location.search);
-    pair = readPairing(link[1]);
-    if (pair) try { localStorage.setItem(pairKey,link[1]); } catch {}
+    code = link[1];
+  } else try {
+    code = sessionStorage.getItem(handoffKey);
+    sessionStorage.removeItem(handoffKey);
+  } catch {}
+  const arrived = code !== null;
+  if (arrived) {
+    pair = readPairing(code);
+    if (pair) try { localStorage.setItem(pairKey,code); } catch {}
   }
-  const broken = !!link && !pair;
+  const broken = arrived && !pair;
   if (!pair) try { pair = readPairing(localStorage.getItem(pairKey) || ''); } catch {}
-  return {pair, arrived:!!link, broken};
+  return {pair, arrived, broken};
 }
 
 export function syncControls() {

@@ -41,6 +41,8 @@ from .db import get_conn
 log = logging.getLogger("doihunter.gdrive")
 
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+# Google endpoint that cancels a grant. It accepts a refresh token or an access token.
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 DRIVE_ROOT_FOLDER = "ReviewHunter"
 BACKUP_PREFIX = "ReviewHunter-backup-"
 PENDING_RESTORE = "library.db.restore-pending"
@@ -286,22 +288,37 @@ def start_oauth() -> dict:
 
 
 def disconnect_api() -> dict:
-    creds = None
+    """Forget the Google account on this computer and cancel its grant at Google.
+
+    Cancelling matters since browsers can be paired: they hold a copy of the same refresh
+    token, and only Google can make that copy stop working. The stored refresh token is sent
+    as it is (no renewal first), so this also works when the access token has expired.
+
+    Returns ``revoked``: True when Google confirmed, or when there was nothing to cancel.
+    False means paired browsers may still have access: the user must then remove
+    ReviewHunter in the Google account permissions.
+    """
+    token = ""
     try:
-        creds = _credentials()
-    except Exception:
+        saved = json.loads(_token_path().read_text(encoding="utf-8"))
+        token = saved.get("refresh_token") or saved.get("token") or ""
+    except (OSError, ValueError, AttributeError):
         pass
-    if creds is not None:
+    revoked = not token
+    if token:
         try:
             import requests
 
-            requests.post("https://oauth2.googleapis.com/revoke", params={"token": creds.token}, timeout=10)
-        except Exception:
-            pass
+            answer = requests.post(REVOKE_URL, data={"token": token}, timeout=10)
+            # 400 "invalid_token": Google no longer knows this token, so it is already cancelled.
+            revoked = answer.status_code == 200 or (
+                answer.status_code == 400 and "invalid_token" in answer.text)
+        except Exception as e:
+            log.warning(f"could not cancel Google access: {e.__class__.__name__}")
     _token_path().unlink(missing_ok=True)
     if config.get_settings().get("drive_mode") == "api":
         config.update_settings({"drive_mode": "none"})
-    return {"ok": True}
+    return {"ok": True, "revoked": revoked}
 
 
 def _service():

@@ -8,7 +8,7 @@
 - DOI lookup sends the requested identifier to Crossref. It requires a connection. Local PDF extraction uses PDF.js. Image-only scans need OCR. Verify the title and authors after import.
 - Open a paper to edit it, write notes, copy the reference or see the PDF. Choose **Library settings → Export JSON** for a portable copy of metadata, notes and extracted text. Retain the original PDF files separately.
 - IndexedDB storage belongs to this browser profile and site origin. Other scripts served from that origin can access it, and a desktop pairing if this browser holds one. Clearing site data, private browsing or storage eviction can remove it. Desktop sync is optional and opens a separate library.
-- The service worker caches only the built app and public sample. Let the first online visit finish caching before going offline. After deployment, close older app tabs and reopen to use the new version.
+- The service worker caches only the built app and public sample. Let the first online visit finish caching before going offline. After a deployment an open tab reloads once by itself to use the new version (it waits while a dialog is open).
 
 ## Desktop sync
 
@@ -19,12 +19,14 @@
 Everything is configured in the desktop app. The website needs no client ID, no connection type and no Google sign-in.
 
 1. In the desktop app, open **Settings → Google Drive & Backup**. In the **Google Drive API** card, connect your Google account once (**Set up...** lists the steps). Publish the OAuth app as described there, otherwise Google ends the access after 7 days.
-2. In **Web library**, click **Open my library online**. The desktop turns sync on, sends your papers to a private Drive folder and opens the website already connected.
+2. In **Web library**, click **Open my library online**. The desktop turns sync on, sends your papers to a private Drive folder and opens the website already connected. Your storage and backup choice (for example **Local only**) is not changed.
 3. For a phone or another computer, click **Pair a phone** and scan the code with the camera.
+
+Both paths open the pairing page (`pair.html`), which always loads from the network. It takes the code, makes sure the browser is not running an older cached copy of the site, then opens the library.
 
 A paired browser reconnects by itself on every visit and keeps its access up to date. The current desktop publishes papers before uploading PDF copies, so you can read them during the first upload. **Sync now** in the Web library card forces an immediate check. **Back up to Drive** creates backups independently.
 
-**What pairing shares.** The link and the QR code carry the Drive access of your desktop app: its OAuth client and a refresh token with the `drive.file` scope, which covers only the files ReviewHunter created in your Drive (web library, backups and PDF copies). Treat them like a password and use them only on your own devices. The code travels in the part of the address after `#`, which browsers never send to a server. The website removes it from the address bar at once and keeps it in this browser's storage for this site. **Unpair this browser** deletes it. On desktop, **Google Drive API → Disconnect** revokes the access for every paired browser. After reconnecting the same Google account the library folder is reused, so nothing is uploaded twice. Click **Open my library online** again to pair.
+**What pairing shares.** The link and the QR code carry the Drive access of your desktop app: its OAuth client and a refresh token with the `drive.file` scope, which covers only the files ReviewHunter created in your Drive (web library, backups and PDF copies). Treat them like a password and use them only on your own devices. **Open my library online** hands the code to the new tab as a message between the two pages: it never appears in an address, so the browser history holds no trace of it. A **QR code or a copied link** carries the code in the part of the address after `#`, which browsers never send to a server. The website removes it from the address bar at once, but the browser history of that device keeps the address it first opened: delete that entry on a shared device. In both cases the code is kept in this browser's storage for this site. **Unpair this browser** deletes it. On desktop, **Google Drive API → Disconnect** cancels the access at Google for every paired browser and tells you if Google could not be reached (then remove ReviewHunter in your Google account permissions). After reconnecting the same Google account the library folder is reused, so nothing is uploaded twice. Click **Open my library online** again to pair.
 
 ### Connect by hand
 

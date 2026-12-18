@@ -5,6 +5,11 @@
  */
 /** Screen pixels per QR module of the phone pairing code (larger = easier to scan). */
 const QR_MODULE_PX = 5;
+/** Hosts that mean "this page is the desktop app on this computer" (the only senders the site's pairing page accepts). */
+const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
+/** The pairing code is sent to the new tab this often, until the tab answers or the wait runs out. */
+const HANDOFF_EVERY_MS = 250;
+const HANDOFF_WAIT_MS = 20000;
 
 window.settingsPart = function settingsPart() {
   return {
@@ -180,7 +185,14 @@ window.settingsPart = function settingsPart() {
     async pairWeb(target) {
       // Browsers block windows opened after an await: reserve the tab inside the click.
       const tab = target === 'open' ? window.open('about:blank', '_blank') : null;
-      if (tab) tab.opener = null;
+      // On this computer the code is handed to the tab as a message, so it never appears in
+      // an address or in the browser history. The tab shows the site's waiting page meanwhile.
+      const site = this.drive?.web?.site;
+      const handed = !!tab && !!site && LOOPBACK_HOSTS.includes(location.hostname);
+      if (tab) {
+        tab.opener = null;
+        if (handed) tab.location.replace(site + this.drive.web.pair_page);
+      }
       this.webBusy = true;
       try {
         const { link, web } = await api.post('/api/drive/web/pair', { pdfs: this.webPdfs, text: this.webText });
@@ -194,6 +206,12 @@ window.settingsPart = function settingsPart() {
           code.make();
           this.webQr = code.createSvgTag({ cellSize: QR_MODULE_PX, margin: 4 * QR_MODULE_PX });
           this.webLink = link;
+        } else if (handed) {
+          if (!await this.handPairing(tab, link)) {
+            if (!tab.closed) tab.close();
+            this.webLink = link;
+            this.toast('The website did not answer. Use the "Open the paired tab" button.', 'info', 9000);
+          }
         } else if (tab) {
           tab.location.replace(link);
         } else {
@@ -208,6 +226,37 @@ window.settingsPart = function settingsPart() {
         tab?.close();
         this.toast(e.message, 'error', 9000);
       } finally { this.webBusy = false; }
+    },
+    /**
+     * Give the pairing code to the tab that shows the site's pairing page.
+     * The message is repeated until the page answers, because it may still be loading. Only
+     * the site's own origin can receive it (second argument of postMessage).
+     * @param {Window} tab The tab opened by pairWeb.
+     * @param {string} link The pairing link: "<page>#pair=<code>".
+     * @returns {Promise<boolean>} True once the page confirmed that it has the code.
+     */
+    handPairing(tab, link) {
+      const [page, code] = link.split('#pair=');
+      const origin = new URL(page).origin;
+      return new Promise(resolve => {
+        const finish = done => {
+          clearInterval(repeat);
+          clearTimeout(limit);
+          window.removeEventListener('message', heard);
+          resolve(done);
+        };
+        const heard = event => {
+          if (event.origin === origin && event.source === tab && event.data?.reviewhunter === 'paired') finish(true);
+        };
+        const send = () => {
+          if (tab.closed) return finish(false);
+          tab.postMessage({ reviewhunter: 'pair', code }, origin);
+        };
+        window.addEventListener('message', heard);
+        const repeat = setInterval(send, HANDOFF_EVERY_MS);
+        const limit = setTimeout(() => finish(false), HANDOFF_WAIT_MS);
+        send();
+      });
     },
     /** Load the vendored QR encoder (static/vendor/qrcode.js) the first time it is needed. */
     loadQrEncoder() {
@@ -287,8 +336,12 @@ window.settingsPart = function settingsPart() {
       } catch (e) { this.toast(e.message, 'error'); }
     },
     async disconnectDriveApi() {
-      if (!confirm('Disconnect Google Drive API? Files in Drive are kept.')) return;
-      await api.post('/api/drive/api/disconnect');
+      if (!confirm('Disconnect Google Drive API? Files in Drive are kept. Every paired browser stops working.')) return;
+      const answer = await api.post('/api/drive/api/disconnect');
+      this.hidePairing();
+      // Google did not confirm: paired browsers keep their access until it is removed by hand.
+      if (answer.revoked === false) this.toast('Disconnected on this computer, but Google could not be reached ' +
+        'to cancel access. To cut off paired browsers, remove ReviewHunter at myaccount.google.com/permissions.', 'error', 20000);
       await Promise.all([this.loadDrive(), this.loadSettings()]);
     },
     async syncDriveApi() {

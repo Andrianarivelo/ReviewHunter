@@ -6,8 +6,10 @@ const prefix = 'reviewhunter:' + base + ':';
 const cacheName = prefix + version;
 
 self.addEventListener('install', event => {
+  // Take over as soon as the new version is fully cached. The page reloads once when that
+  // happens (app.js), so a deployment no longer waits for every old tab to be closed.
   event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(urls.map(url => new Request(url, {cache:'reload'})))));
+    cache.addAll(urls.map(url => new Request(url, {cache:'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

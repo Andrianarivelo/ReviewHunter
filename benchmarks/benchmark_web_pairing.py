@@ -17,8 +17,10 @@ Three questions, one panel each.
        pages/README.md of each version, not a measurement)
 
 Statistics (plot step, scipy). A: Fisher's exact test on the 2x2 table version x (saved, lost);
-assumption: independent trials (each one rewrites the file from scratch with its own reader). B and
-C are deterministic counts: no test applies.
+assumption: independent trials (each one rewrites the file from scratch with its own reader). Read
+its p-value with care: the probe forces the collision on every trial, so the two versions separate
+completely by construction. It shows that the mechanism is fixed, not how often users met it (about
+one test run in six, see the run history). B and C are deterministic counts: no test applies.
 
 Usage:
     .venv/Scripts/python.exe benchmarks/benchmark_web_pairing.py measure
@@ -46,6 +48,7 @@ MODULE_PX = (2, 3, 4, 5, 6)                  # B: screen pixels per QR module
 BLUR_SIGMA_PX = 0.6                          # B: Gaussian blur of the simulated camera image
 QR_ERROR_LEVEL = "L"
 SITE = "https://andrianarivelo.com/ReviewHunter/"
+PAIR_PAGE = "pair.html"                      # B: the shipped link opens the site's pairing page
 # Fake pairing with the lengths of a real one (client id 72, secret 35, refresh token 103, folder 33).
 FAKE = {"client": "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com",
         "secret": "GOCSPX-test-only-secret-0000000000",
@@ -158,7 +161,7 @@ def pairing_links() -> dict[str, str]:
     suffix = ".apps.googleusercontent.com"
     fields = ["1", FAKE["client"][:-len(suffix)], FAKE["secret"], FAKE["token"], FAKE["folder"]]
     shipped = ",".join(quote(field, safe="/") for field in fields)
-    return {"draft": SITE + "#pair=" + draft, "shipped": SITE + "#pair=" + shipped}
+    return {"draft": SITE + "#pair=" + draft, "shipped": SITE + PAIR_PAGE + "#pair=" + shipped}
 
 
 def qr_matrices() -> None:
@@ -235,7 +238,8 @@ def plot() -> None:
              [clean["current"], total["current"] - clean["current"]]]
     odds, p_value = fisher_exact(table)
     statistics = [{"panel": "A", "comparison": "state saved while a reader holds the file, previous vs current",
-                   "test": "Fisher exact (two-sided)",
+                   "test": "Fisher exact (two-sided); the probe forces the collision on every trial, so "
+                           "the separation is complete by construction",
                    "assumption": "independent trials (the file is rewritten from scratch with its own reader each time)",
                    "previous": f"{clean['previous']}/{total['previous']}",
                    "current": f"{clean['current']}/{total['current']}", "statistic": f"odds ratio {odds:.3g}",
@@ -265,11 +269,11 @@ def plot() -> None:
         ax_a.text(i, share + 2, f"{clean[version]}/{total[version]}", ha="center", va="bottom")
     ax_a.set_xticks(range(2), [VERSIONS[v] for v in VERSIONS])
     ax_a.set_xlim(-0.6, 1.6)
-    ax_a.set_ylim(0, 138)
+    ax_a.set_ylim(0, 152)
     ax_a.set_yticks([0, 50, 100])
     ax_a.set_ylabel("state saved (%)")
     ax_a.plot([0, 1], [114, 114], color="black", linewidth=0.6)
-    ax_a.text(0.5, 119, f"Fisher exact p = {p_value:.3g}", ha="center", va="bottom")
+    ax_a.text(0.5, 118, f"forced collision\nFisher exact p = {p_value:.3g}", ha="center", va="bottom")
     ax_a.set_title("A  Saving while the page reads", loc="left", fontsize=FONT_SIZE, fontweight="bold")
 
     # B

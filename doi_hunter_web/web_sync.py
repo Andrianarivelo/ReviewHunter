@@ -32,8 +32,11 @@ from .db import tx
 
 MANIFEST = "ReviewHunter-web-v1.json.gz"
 MAX_BYTES = 128 * 1024 * 1024
-# The online app. A pairing link is this address plus a "#pair=" fragment.
+# The online app, and its pairing page. A pairing link is SITE + PAIR_PAGE + "#pair=<code>".
+# The page is separate from the app so that it always loads from the network, also in a
+# browser whose offline cache still holds an older copy of the site.
 SITE = "https://andrianarivelo.com/ReviewHunter/"
+PAIR_PAGE = "pair.html"
 # How long the pairing request waits for the first Drive folder to exist.
 PAIR_WAIT_S = 45
 # Every Google OAuth client id ends like this. The link leaves it out to keep the QR code small.
@@ -132,6 +135,8 @@ def status():
             "preparing": bool(state.get("preparing")),
             # "via" tells the interface which connection sync will use. Only "api" can be paired.
             "via": "api" if destination == "api" else "folder" if destination else "",
+            # Where the online app lives. The interface opens its pairing page from here.
+            "site": SITE, "pair_page": PAIR_PAGE,
             "pdfs": state.get("pdfs", True), "text": state.get("text", True)}
 
 
@@ -498,6 +503,9 @@ def pairing(*, pdfs=True, text=True, on_change=None):
     the id of the web folder, in the URL fragment, which browsers never send to a server.
     Whoever has the link can read and change the files ReviewHunter created in Drive, so it
     must never be written to logs, status answers or events.
+
+    Only web sync is touched. The storage and backup mode (``drive_mode``) stays as the user
+    set it: opening the library online must not start uploading backups to Drive.
     """
     state = _read()
     if not gdrive._token_path().exists():
@@ -512,8 +520,6 @@ def pairing(*, pdfs=True, text=True, on_change=None):
     if _destination(state) != "api":
         pause()  # The library was syncing through a Drive folder: it moves to the Drive API.
         state = _read()
-    if config.get_settings().get("drive_mode") not in ("api", "desktop"):
-        config.update_settings({"drive_mode": "api"})  # The linked account is in use again.
     if not state.get("enabled"):
         start(enable=True, pdfs=pdfs, text=text, on_change=on_change)
     elif not state.get("folder_id"):
@@ -535,7 +541,7 @@ def pairing(*, pdfs=True, text=True, on_change=None):
     fields = ["1", client[:-len(CLIENT_SUFFIX)], credentials.client_secret, credentials.refresh_token,
               state["folder_id"]]
     code = ",".join(quote(field, safe="/") for field in fields)
-    return {"link": SITE + "#pair=" + code, "web": status()}
+    return {"link": SITE + PAIR_PAGE + "#pair=" + code, "web": status()}
 
 
 def scheduler_loop(stop, interval_s=120, on_change=None):
