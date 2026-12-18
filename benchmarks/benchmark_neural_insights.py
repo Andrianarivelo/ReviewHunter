@@ -29,8 +29,10 @@ Statistics (scipy).
        samples, which is not true (they can share pairs), and 14 pairs give little power: read the
        counts, not the p-value.
     Selection bias, stated plainly: the weight of closeness in the shipped ranking (C) and the
-    training settings (A) were chosen while looking at these same corpora. C is therefore an
-    in-sample comparison for "shipped"; the baselines have no free parameter.
+    training settings (A) were chosen while looking at these same corpora, at a time when the
+    concepts of the private library were its owner's tags. C now uses the concepts the app uses
+    (keywords, or title phrases when there are none) and the weight was not tuned again. C is still
+    an in-sample comparison for "shipped" on the sample; the baselines have no free parameter.
 
 Usage (or double-click Run_Neural_Insights_Benchmark.cmd):
     python benchmarks/benchmark_neural_insights.py measure [--private <export.json>]
@@ -54,11 +56,11 @@ N_BOOT = 2000                      # bootstrap resamples (A: mean difference, C:
 SEED = 20261218                    # of the bootstrap
 ALPHA = 0.05
 METHODS = ["previous", "tfidf", "network", "blend", "smoothed"]
-METHOD_LABELS = {"previous": "2.14.0 similar papers", "tfidf": "shared terms (TF-IDF)", "network": "network alone",
-                 "blend": "2.15.0 nearest papers", "smoothed": "map vectors"}
+METHOD_LABELS = {"previous": "2.14 similar papers", "tfidf": "shared terms (TF-IDF)", "network": "network alone",
+                 "blend": "2.15 nearest papers", "smoothed": "map vectors"}
 COMPARISONS = [("blend", "previous"), ("blend", "tfidf"), ("network", "tfidf")]   # A: paired tests
 RANKINGS = ["shipped", "closeness", "popularity", "bridges", "network_guess"]
-RANKING_LABELS = {"shipped": "2.15.0 ranking", "closeness": "closeness alone", "popularity": "popularity",
+RANKING_LABELS = {"shipped": "2.15 ranking", "closeness": "closeness alone", "popularity": "popularity",
                   "bridges": "bridges", "network_guess": "network's direct guess"}
 STAGES = {"read": ["read_ms"], "train": ["train_ms"], "map": ["map_ms"], "views": ["themes_ms", "digest_ms", "links_ms", "guide_ms"]}
 LIST_BASELINES = ["popularity", "bridges"]   # C: lists a ranking without the network would have shown
@@ -268,7 +270,7 @@ def plot() -> None:
                           color="#263247", linewidth=0.6, capsize=1.2, capthick=0.6)
         tests = statistics[(statistics.panel == "A") & (statistics.corpus == label)].set_index("comparison")
         top = max(wide[method].mean() for method in METHODS)
-        ax_a.text(g, top + 0.06, f"vs 2.14.0 {stars(tests.loc['blend - previous', 'p_holm'])}\nvs TF-IDF {stars(tests.loc['blend - tfidf', 'p_holm'])}",
+        ax_a.text(g, top + 0.06, f"vs 2.14 {stars(tests.loc['blend - previous', 'p_holm'])}\nvs TF-IDF {stars(tests.loc['blend - tfidf', 'p_holm'])}",
                   ha="center", va="bottom", fontsize=FONT_SIZE - 1.5, color="#263247", linespacing=1.15)
     ax_a.set_xticks(range(len(groups)), [f"{label.replace(' · ', chr(10))}\nn = {len(wide)}" for label, wide in groups], fontsize=FONT_SIZE - 1)
     ax_a.set_ylabel("precision of the 10 nearest papers")
@@ -301,15 +303,19 @@ def plot() -> None:
             x = c + (r - (len(RANKINGS) - 1) / 2) * (BAR_WIDTH + 0.02)
             ax_c.bar(x, value - 0.5, BAR_WIDTH, bottom=0.5, color=COLORS[ranking], label=RANKING_LABELS[ranking] if not c else None)
             ax_c.errorbar(x, value, yerr=[[value - low], [high - value]], color="#263247", linewidth=0.6, capsize=1.2, capthick=0.6)
-        listed = shown[shown.corpus == corpus]
-        part = candidates[candidates.corpus == corpus]
-        ax_c.text(c, 0.265, f"listed {list_hits[(corpus, 'shipped')]}/{len(listed)}\npopularity {list_hits[(corpus, 'popularity')]}/{len(listed)}\n"
-                           f"all pairs {part.together_later.mean():.0%}", ha="center", va="bottom",
-                  fontsize=FONT_SIZE - 1.5, color="#263247", linespacing=1.15)
     ax_c.axhline(0.5, color="#263247", linewidth=0.6, linestyle=(0, (3, 3)))
-    ax_c.set_xticks(range(len(corpora)), [f"{corpus}\n{int((candidates.corpus == corpus).sum())} pairs" for corpus in corpora], fontsize=FONT_SIZE - 1)
+
+    def group_label(corpus: str) -> str:
+        """Name of a corpus with the lists of 14 under it: pairs later combined in the shown list, in a
+        popularity-only list, and among all candidate pairs (written under the axis, clear of the bars)."""
+        part, size = candidates[candidates.corpus == corpus], int((shown.corpus == corpus).sum())
+        return (f"{corpus}\n{len(part)} pairs\nlisted {list_hits[(corpus, 'shipped')]}/{size}\n"
+                f"popularity {list_hits[(corpus, 'popularity')]}/{size}\nall pairs {part.together_later.mean():.0%}")
+
+    ax_c.set_xticks(range(len(corpora)), [group_label(corpus) for corpus in corpora], fontsize=FONT_SIZE - 1)
     ax_c.set_ylabel("AUC (0.5 = chance)")
-    ax_c.set_ylim(0.26, 1.0)
+    lowest = min(low for _, low, _ in links.values())           # the lowest interval must stay inside the panel
+    ax_c.set_ylim(min(0.4, np.floor(lowest * 20) / 20 - 0.02), 1.0)
     ax_c.set_title("C  Hidden links vs later papers", loc="left", fontsize=FONT_SIZE + 1, fontweight="bold")
     ax_c.legend(frameon=False, fontsize=FONT_SIZE - 1.5, loc="upper right", handlelength=0.9, borderaxespad=0.1, ncol=2, columnspacing=0.9)
 

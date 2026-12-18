@@ -25,15 +25,31 @@ test('terms: stop words end a phrase, plurals fold, a keyword is one term only w
   assert.equal(core.phraseOf('Sleep Deprivation'), 'sleep deprivation');
   assert.equal(core.phraseOf('effect size'), '');
   assert.equal(core.tidy('<jats:p>Abstract: Sleep &amp; memory, p < 0.05.</jats:p>'), 'Sleep & memory, p < 0.05.');
+  assert.equal(core.tidy('Δ<sup>9</sup>-THC and <i>N</i>-methyl in H<sub>2</sub>O<jats:p>Next</jats:p>'), 'Δ9-THC and N-methyl in H2O Next');
   assert.deepEqual(core.sentences('Background: Sleep helps, e.g. in rats. It was shown by J. Smith in 2020! Is it so?'),
     ['Sleep helps, e.g. in rats.', 'It was shown by J. Smith in 2020!', 'Is it so?']);
 });
 
-test('real libraries: file names in titles give no term, joined highlights are cut, one old paper does not flatten the years', () => {
+test('real libraries: file names, both spellings, joined highlights, one very old paper and markup in titles', async () => {
   // A title that is a file name ("A book (z-lib.org).pdf") must not produce a theme called "pdf".
   const terms = [];
   core.eachTerm('Python for neuroscience (z-lib.org).pdf', (term, raw) => { if (raw !== null) terms.push(term); });
   assert.deepEqual(terms, ['python', 'neuroscience']);
+  // British and American spellings are one term, shown in the spelling most used.
+  const keys = [];
+  core.eachTerm('Behaviour, behaviors, signalling; tumour organisation was analysed in the fibre centre. Exercise noise rises.', (term, raw) => { if (raw !== null) keys.push(term); });
+  assert.deepEqual(keys, ['behavior', 'behavior', 'signaling', 'tumor', 'organization', 'fiber', 'center', 'exercize', 'noise', 'rise']);
+  const mixed = core.read([
+    {title: 'Behaviour of rats', abstract: '', keywords: []}, {title: 'Rat behavior', abstract: '', keywords: []}, {title: 'Behavior in rats', abstract: '', keywords: []},
+  ]);
+  assert.deepEqual(mixed.labels.slice().sort(), ['behavior', 'rats']);
+  // A phrase is shown as titles write it most often, not word by word ("animals model" would join the most
+  // frequent form of each word), and markup in a title is not a word.
+  const shown = core.read([
+    {title: 'Animal models of <i>REM</i> sleep', abstract: 'Animals sleep.', keywords: []}, {title: 'An animal model of REM sleep', abstract: 'Animals sleep. Animals rest.', keywords: []},
+    {title: 'Animal models and REM sleep', abstract: 'Animals sleep, animals rest.', keywords: []},
+  ]).labels;
+  assert.ok(shown.includes('animal models') && shown.includes('REM sleep') && shown.includes('animals'), shown.join(' | '));
   // Highlights joined by ".," are separate sentences, and the comma is not quoted.
   assert.deepEqual(core.sentences('Arousal falls during sleep., Memory improves after it. As shown by Smith et al., sleep helps.'),
     ['Arousal falls during sleep.', 'Memory improves after it.', 'As shown by Smith et al., sleep helps.']);
@@ -43,6 +59,12 @@ test('real libraries: file names in titles give no term, joined highlights are c
   assert.match(html, /<span>≤(19|20)\d\d<\/span>/);
   assert.doesNotMatch(html, /<span>1860<\/span>/);
   assert.match(draw('map', {mapColour: 'year', data: {papers: aged, limits: {no_abstract: 0}}}).html, /nn-yearkey"><span>≤/);
+  // Markup stored in a title (<i>, <sub>) is not printed by the views; the CSV keeps the stored title.
+  const marked = papers.map(paper => ({...paper, title: `<i>${paper.title}</i> in H<sub>2</sub>O`}));
+  await NN.prepare(marked);
+  const state = kind => ({data: {papers: marked, limits: {no_abstract: 0}}, kind});
+  assert.doesNotMatch(['map', 'synthesis', 'guide'].map(kind => draw(kind, state(kind)).html).join(''), /&lt;\/?(i|sub)&gt;/);
+  assert.match(JSON.stringify(NN.csv({...state('guide'), themeCount: 0, mapColour: 'theme'})), /<i>/);
 });
 
 test('the same selection always gives the same model', () => {
@@ -98,7 +120,7 @@ test('synthesis quotes sentences exactly as the abstracts have them, one per pap
   });
 });
 
-test('hidden links: the two concepts never share a paper and are joined by concepts that meet both', () => {
+test('hidden links: the two concepts never share a paper and are joined by concepts that meet both', async () => {
   const found = core.links(model, grouping);
   assert.ok(found.pairs.length >= 10);
   const has = (paper, label) => core.termsOf(paper).has(label);
@@ -113,6 +135,12 @@ test('hidden links: the two concepts never share a paper and are joined by conce
     }
   }
   assert.deepEqual(found.pairs.map(pair => pair.raw), found.pairs.map(pair => pair.raw).sort((x, y) => y - x));
+  // Two phrases cut from one longer name ("ventral tegmental", "tegmental area") are one concept, not two.
+  // (Without keywords the concepts are the phrases of the titles; 15 titles get the same three-word name.)
+  const named = papers.map((paper, i) => ({...paper, keywords: [], title: (i < 15 ? 'Ventral tegmental area and ' : '') + paper.title}));
+  const other = await NN.prepare(named);
+  const names = core.links(other, core.themes(other)).concepts.map(concept => concept.label);
+  assert.equal(names.filter(name => name.includes('tegmental')).length, 1, names.join(' | '));
   const uses = new Map();
   for (const pair of found.pairs) for (const end of [pair.a, pair.b]) uses.set(end, (uses.get(end) || 0) + 1);
   assert.ok(Math.max(...uses.values()) <= 3);

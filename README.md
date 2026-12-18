@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-2.15.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
+[![Version](https://img.shields.io/badge/version-2.15.1-blue)](https://github.com/Andrianarivelo/ReviewHunter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Issues](https://img.shields.io/github/issues/Andrianarivelo/ReviewHunter)](https://github.com/Andrianarivelo/ReviewHunter/issues)
 [![Size](https://img.shields.io/github/repo-size/Andrianarivelo/ReviewHunter.svg)](https://github.com/Andrianarivelo/ReviewHunter)
@@ -43,11 +43,13 @@ three seconds for 2,000 (the limit). No model is downloaded and no text leaves t
 
 What the measurements say (Benchmark S, see below): for finding the nearest papers the network alone is
 as good as matching rare terms, not better; mixing both is what the app uses, and it beats the 2.14
-**Similar papers** by 7 to 13 points of precision. Its real contribution is what term matching cannot
+**Similar papers** by 6 to 14 points of precision. Its real contribution is what term matching cannot
 give: a map, themes and a ranking of sentences. Hidden links are leads, not findings: tested on older
-versus later papers, 7, 7 and 9 of the 14 listed pairs were later combined, against 4, 3 and 8 for a list
-made of the most frequent concepts alone (too few pairs to call that difference proven) and 6 to 23 % of
-all candidate pairs. A pair can also be missing simply because your selection is incomplete.
+versus later papers, 7 of the 14 listed pairs were later combined on the public sample (6 % of all candidate
+pairs were), 6 of 14 on a private library of 2,000 papers (9 %) and 1 of 14 on its first 500 papers (2 %, no
+better than chance). A list made of the most frequent concepts alone does about as well (4, 6 and 1), and a
+pair can be missing simply because your selection is incomplete. British and American spellings
+(behaviour, behavior) count as one term since 2.15.1.
 
 ### Never blocked by a busy port; new collections while saving (2.13)
 
@@ -395,21 +397,23 @@ p = 1.5e-11); in a real Firefox the 2.10 connector code passed 7/9 checks in eac
 Referer on PDF requests) and 2.11 passed 9/9 in each run; Chromium 2.11 9/9 (`N_addons.png`, CSVs beside it).
 `benchmarks/benchmark_neural_insights.py` (Benchmark S, 2.14 vs 2.15, launcher
 `benchmarks/Run_Neural_Insights_Benchmark.cmd`; the measurements run the shipped `neural.js` in Node). Nearest
-papers, judged by hidden keywords (public sample, 173 papers) and by keywords or collections of a private
-library (500 and 2,000 papers, numbers only): precision of the 10 nearest papers 0.72 / 0.18 to 0.32 for 2.14
-*Similar papers*, 0.79 / 0.27 to 0.45 for 2.15 (paired Wilcoxon, Holm-corrected, p < 0.001 in all five
-comparisons); against plain TF-IDF on the same text the gain is 0.7 to 2.7 points and significant in two
-comparisons of five (both on 2,000 papers); the network alone does not differ from TF-IDF. Speed: 0.44 s for
-173 papers, 0.78 s for 500, 2.8 s for 2,000 in Node; in Chromium, 2,000 papers of a real library (a third
-without abstract) were on screen 2.3 s after the click. Hidden links, network trained on the oldest 70 % of the papers and judged on the later
-ones: AUC 0.74 / 0.77 / 0.68 for the shipped ranking, 0.74 / 0.69 / 0.64 for the popularity of the concepts
-alone, 0.44 to 0.56 for the network's direct guess (the first design, dropped for that reason). The weight of
-the shipped ranking was chosen on these same corpora, so its small lead over popularity is an in-sample
-figure. Of the 14 pairs the app lists, 7, 7 and 9 were combined by a later paper, against 5.8 %, 6.5 % and
-23 % of all candidate pairs (hypergeometric p = 4.8e-6, 1.0e-5, 1.1e-3). A list of the same length ranked by
-popularity alone gives 4, 3 and 8, and by the number of bridges alone 5, 7 and 9: with 14 pairs neither
-difference is significant (Fisher p from 0.24 to 1), so the list is better than chance but not shown to be
-better than these simpler rankings (`S_neural_insights.png`, `S_statistics.csv`, `S_summary.csv`).
+papers, judged by hidden keywords (public sample, 173 papers) and by the owner's tags or collections of a
+private library (500 and 2,000 papers, numbers only; `benchmarks/export_library_text.py` writes the read-only
+export): precision of the 10 nearest papers 0.72 / 0.18 to 0.32 for 2.14 *Similar papers*, 0.78 / 0.27 to 0.46
+for 2.15 (paired Wilcoxon, Holm-corrected, p < 0.002 in all five comparisons); against plain TF-IDF on the
+same text the gain is 0 to 2.3 points and significant in two comparisons of five; the network alone is never
+better than TF-IDF and slightly worse in one comparison of five. Speed: 0.51 s for 173 papers, 0.71 s for 500, 2.8 s for 2,000 in Node; in Chromium, 2,000
+papers of a real library (a third without abstract) were on screen 2.3 s after the click. Hidden links,
+network trained on the oldest 70 % of the papers and judged on the later ones, with the concepts the app
+itself uses (keywords on the sample, title phrases on the private library, which has no keywords): AUC
+0.74 / 0.72 / 0.64 for the shipped ranking, 0.74 / 0.75 / 0.59 for the popularity of the concepts alone,
+0.41 / 0.33 / 0.55 for the network's direct guess (the first design, dropped for that reason). Of the 14 pairs
+the app lists, 7, 1 and 6 were combined by a later paper, against 5.8 %, 1.8 % and 9.1 % of all candidate
+pairs (hypergeometric p = 4.8e-6, 0.23, 0.0008). A list of the same length ranked by popularity alone gives
+4, 1 and 6, and by the number of bridges alone 5, 0 and 2 (Fisher p from 0.21 to 1). So the list beats chance
+on two corpora of three and is not shown to beat popularity; the weight of closeness was chosen on earlier
+versions of these corpora and was not tuned again (`S_neural_insights.png`, `S_statistics.csv`,
+`S_summary.csv`).
 `benchmarks/benchmark_port_fallback.py` (Benchmark O, 2.12 vs 2.13, real launches with a fresh library and port
 each): with another program on the preferred port 2.12 started 0/10 times and 2.13 10/10 (Fisher p = 1.1e-5),
 the other program untouched every time; cold start on a free port 6.08 s vs 2.73 s (paired t-test, n = 10);

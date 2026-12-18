@@ -69,6 +69,8 @@
     return who + (paper.year ? ' ' + paper.year : '');
   }
   const yearOf = paper => { const year = Number(paper.year); return Number.isInteger(year) && year > 1000 ? year : null; };
+  /** A title as plain text: markup stored with it (<i>, <sub>, <scp>) is not printed. Exports keep the stored title. */
+  const titleOf = paper => core.tidy(paper.title) || 'Untitled';
   const themeTitle = theme => `Theme ${theme.index + 1}: ${theme.name}`;
 
   /** Colour between two hex colours (t from 0 to 1). */
@@ -191,9 +193,9 @@
       const i = theme.members[n], paper = papers[i], near = [];
       for (let j = 0; j < Math.min(k, VIEW.nearest); j++) if (model.near.index[i * k + j] >= 0) near.push(papers[model.near.index[i * k + j]]);
       // A dot can be clicked but is not a tab stop (there can be two thousand): the keyboard goes through the theme lists.
-      const open = mark(act, paper.title, [paper, ...near], `Theme ${theme.index + 1} (${theme.name}). Listed with it: its ${near.length} nearest papers, by the network and by shared rare terms.`).replace('tabindex="0"', 'tabindex="-1"');
+      const open = mark(act, titleOf(paper), [paper, ...near], `Theme ${theme.index + 1} (${theme.name}). Listed with it: its ${near.length} nearest papers, by the network and by shared rare terms.`).replace('tabindex="0"', 'tabindex="-1"');
       out.push(`<circle class="nn-dot${faint ? ' nn-faint' : ''}" data-series="${theme.index}" ${open} cx="${fix(f.x(i))}" cy="${fix(f.y(i))}" r="${f.r}" ` +
-        `${fill ? `style="fill:${fill(paper)}"` : tint(theme.index)}><desc>${esc(trim(paper.title, 90))} · ${esc(cite(paper))} · theme ${theme.index + 1}</desc></circle>`);
+        `${fill ? `style="fill:${fill(paper)}"` : tint(theme.index)}><desc>${esc(trim(titleOf(paper), 90))} · ${esc(cite(paper))} · theme ${theme.index + 1}</desc></circle>`);
     }
     return out.join('');
   }
@@ -313,7 +315,7 @@
       const quotes = grouping.digest[c].map(quote => `<blockquote class="nn-quote" ${mark(act, cite(papers[quote.paper]), [papers[quote.paper]], 'Sentence quoted from the abstract of this paper: “' + quote.text + '”')}>` +
         `<p>${esc(quote.text)}</p><cite>${esc(cite(papers[quote.paper]))}</cite></blockquote>`).join('') ||
         `<p class="nn-none">No abstract in this theme holds a sentence the network can place. Its papers are listed by the terms above.</p>`;
-      const typical = theme.members.slice(0, 3).map(i => `<button type="button" class="nn-typical" ${mark(act, papers[i].title, [papers[i]], `One of the most typical papers of theme ${theme.index + 1}.`)}>${esc(trim(papers[i].title, 110))} <small>${esc(cite(papers[i]))}</small></button>`).join('');
+      const typical = theme.members.slice(0, 3).map(i => `<button type="button" class="nn-typical" ${mark(act, titleOf(papers[i]), [papers[i]], `One of the most typical papers of theme ${theme.index + 1}.`)}>${esc(trim(titleOf(papers[i]), 110))} <small>${esc(cite(papers[i]))}</small></button>`).join('');
       return `<section class="rh-panel rs-panel nn-card" data-series="${theme.index}" ${tint(theme.index)}>
         <header><span class="nn-badge">${theme.index + 1}</span><h2>${esc(theme.name)}</h2><b>${plural(theme.size)}</b></header>
         ${years.length ? yearStrip(theme, papers, span) : ''}<div class="nn-chips">${terms}</div>
@@ -387,7 +389,8 @@
       panel(heading('Strongest hidden links', `<span class="nn-count">${pairs.length} of ${found.candidates.toLocaleString()} candidates · bar: closeness</span>`) + `<div class="nn-pairs">${rows}</div>`) + '</div>' +
       panel(note(`<strong>How to read this.</strong> A hidden link is a pair of concepts that no paper of this selection combines, although both are well represented, ` +
         `their papers sit close on the map, and other concepts join them. Concepts are the keywords of the papers (and recurring title phrases when keywords are few). ` +
-        `Tested by training on older papers only, pairs ranked this way were combined by later papers several times more often than an average candidate, and most still never were: ` +
+        `Two spellings of a word (behaviour, behavior) count as one concept. Tested by training on older papers only (benchmark S), listed pairs were combined by later papers ` +
+        `more often than an average candidate pair on two selections of three, and no more often than a list of the most frequent concepts alone: ` +
         `read each line as a question worth a database search, not as a finding. A pair may be missing here simply because this selection is incomplete.`), 'nn-plain');
   }
 
@@ -423,17 +426,17 @@
       apart: (x, y) => `<circle class="nn-apart" cx="${fix(x)}" cy="${fix(y)}" r="8"/>`,
       latest: (x, y) => `<rect class="nn-latest" x="${fix(x - 6.5)}" y="${fix(y - 6.5)}" width="13" height="13" rx="2.5"/>`,
     };
-    const open = (role, stop) => mark(act, papers[stop.paper].title, [papers[stop.paper]], why[role](stop));
+    const open = (role, stop) => mark(act, titleOf(papers[stop.paper]), [papers[stop.paper]], why[role](stop));
     const markers = ['latest', 'apart', 'bridges', 'route'].flatMap(role => tour[role].map((stop, n) =>
       `<g class="nn-marker" data-series="${stop.theme}" ${tint(stop.theme)} ${open(role, stop).replace('tabindex="0"', 'tabindex="-1"')}>` +
-      glyph[role](f.x(stop.paper), f.y(stop.paper), n + 1) + `<desc>${esc(trim(papers[stop.paper].title, 90))} · ${esc(cite(papers[stop.paper]))}</desc></g>`)).join('');
+      glyph[role](f.x(stop.paper), f.y(stop.paper), n + 1) + `<desc>${esc(trim(titleOf(papers[stop.paper]), 90))} · ${esc(cite(papers[stop.paper]))}</desc></g>`)).join('');
     const chart = `<svg class="rs-plot nn-tall nn-figure" viewBox="0 0 ${f.W} ${f.H}" role="group" aria-label="Reading route through ${grouping.k} themes">` +
       regions(grouping, f) + dots(model, grouping, papers, f, act, null, true) +
       `<path class="nn-route" d="${route(tour.route.map(stop => [f.x(stop.paper), f.y(stop.paper)]))}"/>` + markers + '</svg>';
     const icon = {route: n => `<span class="nn-badge">${n}</span>`, bridges: () => '<span class="nn-shape nn-shape-bridge"></span>',
       apart: () => '<span class="nn-shape nn-shape-apart"></span>', latest: () => '<span class="nn-shape nn-shape-latest"></span>'};
     const rows = role => tour[role].map((stop, n) => `<button type="button" class="nn-read" data-series="${stop.theme}" ${tint(stop.theme)} ${open(role, stop)}>${icon[role](n + 1)}` +
-      `<span><strong>${esc(papers[stop.paper].title)}</strong><small>${esc(cite(papers[stop.paper]))} · ${esc(why[role](stop))}</small></span></button>`).join('') ||
+      `<span><strong>${esc(titleOf(papers[stop.paper]))}</strong><small>${esc(cite(papers[stop.paper]))} · ${esc(why[role](stop))}</small></span></button>`).join('') ||
       '<p class="nn-none">None in this selection.</p>';
     const block = (role, title, lead) => panel(heading(title) + `<p class="nn-lead">${lead}</p><div class="nn-reads">${rows(role)}</div>`);
     return panel(heading('A route through the selection', `<div class="nn-controls">${stepper(grouping)}</div>`) + chart +

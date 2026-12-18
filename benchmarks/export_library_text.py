@@ -2,9 +2,10 @@
 
 What it does
     Writes the text fields of every paper of a library to one JSON file:
-    [{id, title, abstract, keywords, authors, year, journal, collections}], most recently added first.
-    `keywords` gathers the authors' keywords, the indexed subjects and your own tags: in the benchmark they
-    are only the answer key (hidden from every method), so more labels make a stricter test.
+    [{id, title, abstract, keywords, tags, authors, year, journal, collections}], most recently added first.
+    `keywords` are the authors' keywords and the indexed subjects, exactly what the app gives the network.
+    `tags` are your own tags: the app never shows them to the network, the benchmark only adds them to the
+    answer key of panel A (labels hidden from every method).
 
 Safety
     The database is opened in SQLite read-only mode (`mode=ro`): nothing in the library can change, and the
@@ -28,7 +29,7 @@ from pathlib import Path
 # ======================================================================================
 LIBRARY_DB = Path.home() / "ReviewHunter" / "library.db"                    # the library to read
 OUTPUT_JSON = Path(tempfile.gettempdir()) / "reviewhunter_private_corpus.json"   # outside the repository
-INCLUDE_TAGS = True                # add your own tags to the keywords (answer key of the benchmark)
+INCLUDE_TAGS = True                # write your own tags (extra labels for the answer key of panel A)
 
 
 def listing(value: str | None) -> list[str]:
@@ -60,14 +61,15 @@ def export(database: Path, output: Path) -> None:
     for row in connection.execute("SELECT id, title, abstract, keywords, subjects, authors, year, journal FROM items "
                                   "WHERE deleted_at IS NULL ORDER BY added_at DESC, id DESC"):
         papers.append({"id": row["id"], "title": row["title"] or "", "abstract": row["abstract"] or "",
-                       "keywords": [*listing(row["keywords"]), *listing(row["subjects"]), *tags.get(row["id"], [])],
+                       "keywords": [*listing(row["keywords"]), *listing(row["subjects"])], "tags": tags.get(row["id"], []),
                        "authors": listing(row["authors"]), "year": row["year"], "journal": row["journal"] or "",
                        "collections": collections.get(row["id"], [])})
     connection.close()
 
     output.write_text(json.dumps(papers, ensure_ascii=False), encoding="utf-8")
     print(f"{len(papers)} papers, {sum(bool(p['abstract']) for p in papers)} with an abstract, "
-          f"{sum(bool(p['keywords']) for p in papers)} with keywords, {sum(bool(p['collections']) for p in papers)} in a collection, "
+          f"{sum(bool(p['keywords']) for p in papers)} with keywords, {sum(bool(p['tags']) for p in papers)} with tags, "
+          f"{sum(bool(p['collections']) for p in papers)} in a collection, "
           f"{output.stat().st_size / 1e6:.1f} MB written to {output}")
 
 

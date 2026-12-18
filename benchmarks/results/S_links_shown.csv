@@ -1,43 +1,43 @@
 corpus,rank,concept_a,concept_b,together_later,across_themes
-sample,1,wakefulness,nap,1,0
-sample,2,wakefulness,long-term memory,1,0
-sample,3,declarative memory,NREM sleep,1,1
-sample,4,adults,long-term memory,0,1
-sample,5,nap,forgetting,0,0
-sample,6,wakefulness,procedural memory,0,1
-sample,7,memory performance,hippocampus,0,1
-sample,8,REM sleep,long-term memory,1,1
-sample,9,adults,napping,1,1
+sample,1,wakefulness,nap,1,1
+sample,2,wakefulness,long-term memory,1,1
+sample,3,adults,long-term memory,0,1
+sample,4,declarative memory,NREM sleep,1,1
+sample,5,nap,forgetting,0,1
+sample,6,memory performance,hippocampus,0,1
+sample,7,REM sleep,long-term memory,1,0
+sample,8,adults,napping,1,1
+sample,9,wakefulness,procedural memory,0,1
 sample,10,nap,polysomnography,0,0
-sample,11,REM sleep,polysomnography,1,1
-sample,12,forgetting,polysomnography,0,0
-sample,13,sleep deprivation,children,0,1
-sample,14,forgetting,emotional memory,1,0
-library-500,1,c3,c62,1,1
-library-500,2,c6,c38,1,1
-library-500,3,c9,c47,1,1
-library-500,4,c2,c49,0,1
-library-500,5,c7,c20,0,1
-library-500,6,c0,c85,1,1
-library-500,7,c7,c38,1,1
-library-500,8,c7,c15,0,1
-library-500,9,c19,c27,1,1
-library-500,10,c2,c74,0,0
-library-500,11,c12,c13,0,1
-library-500,12,c15,c35,0,0
-library-500,13,c17,c38,0,1
-library-500,14,c2,c87,1,1
-library-2000,1,c17,c65,1,1
-library-2000,2,c19,c81,0,1
-library-2000,3,c19,c80,1,1
-library-2000,4,c12,c96,1,1
-library-2000,5,c10,c107,0,1
-library-2000,6,c15,c60,1,1
-library-2000,7,c13,c131,1,1
-library-2000,8,c4,c120,1,1
-library-2000,9,c29,c67,1,1
-library-2000,10,c57,c62,0,0
-library-2000,11,c23,c86,1,1
-library-2000,12,c15,c123,0,1
-library-2000,13,c13,c139,0,0
-library-2000,14,c51,c81,1,0
+sample,11,sleep deprivation,children,0,1
+sample,12,REM sleep,polysomnography,1,1
+sample,13,forgetting,emotional memory,1,1
+sample,14,forgetting,polysomnography,0,1
+library-500,1,c6,c18,0,0
+library-500,2,c0,c2,0,1
+library-500,3,c11,c16,0,0
+library-500,4,c11,c20,0,0
+library-500,5,c1,c2,0,1
+library-500,6,c7,c14,0,1
+library-500,7,c13,c20,0,0
+library-500,8,c0,c10,1,1
+library-500,9,c3,c14,0,1
+library-500,10,c11,c14,0,1
+library-500,11,c6,c8,0,1
+library-500,12,c6,c21,0,1
+library-500,13,c7,c42,0,0
+library-500,14,c7,c33,0,0
+library-2000,1,c1,c24,1,1
+library-2000,2,c12,c14,1,1
+library-2000,3,c1,c53,0,1
+library-2000,4,c7,c19,0,1
+library-2000,5,c1,c76,0,1
+library-2000,6,c11,c25,0,0
+library-2000,7,c19,c29,0,1
+library-2000,8,c17,c40,0,0
+library-2000,9,c0,c77,1,1
+library-2000,10,c0,c78,1,1
+library-2000,11,c5,c26,0,1
+library-2000,12,c12,c31,1,1
+library-2000,13,c8,c19,0,1
+library-2000,14,c14,c22,1,1

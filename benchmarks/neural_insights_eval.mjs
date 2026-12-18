@@ -23,7 +23,7 @@
 //
 // The public sample (pages/sample.json) is always measured. A private library can be added with
 // --private <file.json> (a read-only export written by benchmarks/export_library_text.py:
-// [{title, abstract, keywords, year, collections}]):
+// [{title, abstract, keywords, tags, year, collections}]; keywords are what the app gives the network):
 // only numbers are written for it, never a title, a keyword or an id.
 //
 // Usage:  node benchmarks/neural_insights_eval.mjs [--private <file.json>]
@@ -80,7 +80,11 @@ function precision(pool, labels, score) {
 }
 
 for (const {name, papers} of corpora) {
-  const answers = {keywords: papers.map(p => new Set((p.keywords || []).map(key).filter(Boolean)))};
+  // Answer key: the keywords, plus the user's own tags of a private library (the app never gives tags to the network).
+  // The key is named after what it holds: a library without keywords is judged by its owner's tags.
+  const hasKeywords = papers.some(p => p.keywords?.length), hasTags = papers.some(p => p.tags?.length);
+  const answers = {[hasKeywords && hasTags ? 'keywords+tags' : hasTags ? 'tags' : 'keywords']:
+    papers.map(p => new Set([...(p.keywords || []), ...(p.tags || [])].map(key).filter(Boolean)))};
   if (papers.some(p => p.collections?.length)) answers.collections = papers.map(p => new Set(p.collections || []));
   const corpus = core.read(papers, {keywords: false});      // keywords hidden from every method
   const hidden = papers.map(p => ({...p, keywords: []}));

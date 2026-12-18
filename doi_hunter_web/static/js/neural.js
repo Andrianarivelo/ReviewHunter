@@ -46,6 +46,7 @@
     conceptShare: 0.3,       // a concept held by a larger share of the papers is too broad to name a gap
     enoughKeywords: 60,      // with this many keyword concepts, phrases from titles are not needed
     listedLinks: 14,         // hidden links listed (the list judged against later papers in benchmark S)
+    sameConcept: 0.7,        // two phrases that share a word and this share of their papers are one concept
     linkCloseness: 4,        // hidden links: weight of closeness on the map against the number of papers (benchmark S)
     seed: 20261218,          // start of every random draw: same selection, same result
   };
@@ -94,15 +95,37 @@
 
   /** An abstract as plain text: markup and entities removed, a leading "Abstract" label dropped. */
   const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
+  const INLINE = /<\/?(?:[a-z]+:)?(?:i|b|em|strong|sub|sup|scp|sc|u|span|italic|bold|underline|smallcaps|monospace)(?:\s[^<>]*)?\/?>/gi;
   function tidy(text) {
-    return clean(String(text ?? '').replace(/<\/?[a-zA-Z][a-zA-Z0-9:._-]*(?:\s[^<>]*)?\/?>/g, ' ')
+    // Markup inside a word leaves no gap ("H<sub>2</sub>O" is "H2O"); any other tag separates words.
+    return clean(String(text ?? '').replace(INLINE, '').replace(/<\/?[a-zA-Z][a-zA-Z0-9:._-]*(?:\s[^<>]*)?\/?>/g, ' ')
       .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, name) => ENTITIES[name])
       .replace(/&#(\d{2,5});/g, (_, code) => String.fromCharCode(Number(code))))
       .replace(/^(?:abstract|summary)\b[\s:.\u2013-]*/i, '');
   }
 
-  /** Fold a plural onto its singular so that "receptor" and "receptors" are one term. */
-  function fold(word) {
+  /**
+   * British spelling written the American way, so that "behaviour" and "behavior" are one term. Without
+   * this, a concept spelt one way can never share a paper with a concept spelt the other way, and
+   * Hidden links reports the two as never combined ("signaling" and "behaviour" on a real library).
+   * The result is only a key: the views show each word in the spelling most used in the selection.
+   * The rules are stems and endings, not a dictionary: a word that is not British can get a key that
+   * is not a word ("exercise" gives "exercize"), which changes nothing since no other word has that key.
+   */
+  const AMERICAN = [
+    [/^(behavi|tum|col|fav|flav|neighb|lab|od|hum|vig|rum|harb|hon|arm)our/, '$1or'],                    // behaviour, tumour, colour
+    [/^(signal|model|label|travel|channel|counsel|cancel|level|fuel|tunnel)l(ing|ed|er|ers)$/, '$1$2'],  // signalling, modelling
+    [/([a-z]{3})is(e|ed|es|ing|er|ers|ation|ations|ational)$/, '$1iz$2'],                                // organisation, optimised
+    [/([a-z]{3})ys(e|ed|es|ing)$/, '$1yz$2'],                                                            // analyse, catalysed
+    [/aemi/, 'emi'], [/haem/, 'hem'], [/anaesth/, 'anesth'], [/paed/, 'ped'], [/aetio/, 'etio'], [/foet/, 'fet'],
+    [/^oe(dema|strogen|strus|sophag)/, 'e$1'], [/sulph/, 'sulf'],                                        // oedema, sulphate
+    [/^(cent|fib|lit|theat)re(s?)$/, '$1er$2'], [/^(anal|catal|dial)ogue(s?)$/, '$1og$2'],               // centre, analogue
+    [/^grey/, 'gray'], [/^programme(s?)$/, 'program$1'], [/^ageing$/, 'aging'],
+  ];
+  const american = word => { for (const [from, to] of AMERICAN) word = word.replace(from, to); return word; };
+
+  /** A plural folded onto its singular ("receptors" is "receptor"). */
+  function singular(word) {
     if (word.length > 4 && word.endsWith('ies')) return word.slice(0, -3) + 'y';
     if (word.length > 4 && word.endsWith('sses')) return word.slice(0, -2);
     if (word.length > 3 && word.endsWith('s') && !/(ss|us|is)$/.test(word)) return word.slice(0, -1);
@@ -110,15 +133,30 @@
   }
 
   /**
+   * One key per word: American spelling, then singular. Keys are remembered, because the same few
+   * thousand words come back hundreds of thousands of times while a selection is read.
+   */
+  const KEYS = new Map();
+  function fold(word) {
+    let key = KEYS.get(word);
+    if (key === undefined) {
+      if (KEYS.size > 200000) KEYS.clear();              // a worker can live through many selections
+      KEYS.set(word, key = singular(american(word)));
+    }
+    return key;
+  }
+
+  /**
    * Split a text into terms: single words and the two-word phrases they form.
    * A stop word, a number alone or punctuation ends a phrase.
    * @param {string} text
-   * @param {(term:string, raw:string|null) => void} emit raw is the word as written (null for a phrase)
+   * @param {(term:string, raw:string|null, phrase?:string) => void} emit raw is the word as written
+   *   (null for a phrase, whose two words as written come third)
    */
   function eachTerm(text, emit) {
     // Punctuation separates pieces: a phrase never crosses a comma, a bracket or a full stop.
     for (const piece of clean(text).split(/[^\p{L}\p{N}\s'’\-]+/u)) {
-      let previous = null;
+      let previous = null, before = '';              // the word before: its key and how it is written
       for (const raw of piece.split(/\s+/)) {
         const bare = raw.replace(/^['’\-]+|['’\-]+$/g, '');
         const lower = bare.toLowerCase();
@@ -126,8 +164,8 @@
         const word = fold(lower);
         if (STOP.has(word)) { previous = null; continue; }
         emit(word, bare);
-        if (previous) emit(previous + ' ' + word, null);
-        previous = word;
+        if (previous) emit(previous + ' ' + word, null, before + ' ' + bare);
+        previous = word; before = bare;
       }
     }
   }
@@ -157,14 +195,20 @@
   function termsOf(paper, config = CONFIG, useKeywords = true, note = null, fromKeyword = null) {
     const tally = new Map();
     const add = (term, weight) => tally.set(term, (tally.get(term) || 0) + weight);
-    const see = weight => (term, raw) => { add(term, weight); if (note && raw !== null) note(term, raw); };
-    eachTerm(paper.title, see(config.titleWeight));
+    // `names`: titles and keywords also tell how a phrase is written ("animal models", not "animals model").
+    const see = (weight, names = false) => (term, raw, phrase) => {
+      add(term, weight);
+      if (note && raw !== null) note(term, raw); else if (note && names && phrase) note(term, phrase);
+    };
+    eachTerm(tidy(paper.title), see(config.titleWeight, true));          // tidy: markup in a title is not a word
     eachTerm(tidy(paper.abstract).slice(0, config.abstractChars), see(1));
     if (useKeywords) for (const keyword of paper.keywords || []) {
       if (typeof keyword !== 'string') continue;
-      eachTerm(keyword, see(config.keywordWeight));
+      eachTerm(keyword, see(config.keywordWeight, true));
       const phrase = phraseOf(keyword);
-      if (phrase) { fromKeyword?.add(phrase); if (phrase.includes(' ')) add(phrase, config.keywordWeight); }
+      if (!phrase) continue;
+      fromKeyword?.add(phrase);
+      if (phrase.includes(' ')) { add(phrase, config.keywordWeight); if (note) note(phrase, clean(keyword)); }
     }
     return tally;
   }
@@ -224,7 +268,18 @@
       if (capitals >= 2) return best;                              // REM, fMRI, GABA
       return capitals === 1 && !lower ? best : best.toLowerCase(); // Parkinson stays, Sleep becomes sleep
     };
-    const labels = terms.map(term => term.split(' ').map(spelling).join(' '));
+    // A phrase is shown as titles and keywords write it most often; one met in abstracts only, word by word.
+    const phrasing = term => {
+      const forms = written.get(term);
+      if (!forms) return term.split(' ').map(spelling).join(' ');
+      const tally = new Map();                              // the phrase in lower case -> times written
+      for (const [form, n] of forms) tally.set(form.toLowerCase(), (tally.get(form.toLowerCase()) || 0) + n);
+      let best = '', most = 0;
+      for (const [form, n] of tally) if (n > most || (n === most && form < best)) { best = form; most = n; }
+      // Capitals as for single words: an acronym or a name keeps them (REM sleep, Parkinson disease).
+      return best.split(' ').map(word => { const shown = spelling(fold(word)); return shown.toLowerCase() === word ? shown : word; }).join(' ');
+    };
+    const labels = terms.map(term => term.includes(' ') ? phrasing(term) : spelling(term));
 
     // One weighted list per paper: rare terms weigh more (inverse document frequency), repeats weigh a little more.
     const ptr = new Int32Array(N + 1);
@@ -888,7 +943,22 @@
       for (let t = 0; t < corpus.V; t++) if (specific(t)) chosen.push(t);
     }
     chosen.sort((a, b) => corpus.df[b] - corpus.df[a] || a - b);
-    chosen = chosen.slice(0, config.maxConcepts);
+    // Two phrases cut from one longer name ("ventral tegmental" and "tegmental area", from "ventral tegmental
+    // area") are held by the same papers: keep the more frequent one, or every link would be listed twice.
+    const wanted = new Int32Array(corpus.V).fill(-1), lists = chosen.map(() => []);
+    chosen.forEach((t, m) => { wanted[t] = m; });
+    for (let d = 0; d < N; d++) for (let p = corpus.ptr[d]; p < corpus.ptr[d + 1]; p++) if (wanted[corpus.term[p]] >= 0) lists[wanted[corpus.term[p]]].push(d);
+    const shared = (x, y) => { let i = 0, j = 0, n = 0; while (i < x.length && j < y.length) { if (x[i] === y[j]) { n++; i++; j++; } else if (x[i] < y[j]) i++; else j++; } return n; };
+    const kept = [];
+    for (let m = 0; m < chosen.length && kept.length < config.maxConcepts; m++) {
+      const twin = kept.some(k => {
+        if (!variants(corpus.terms[chosen[k]], corpus.terms[chosen[m]])) return false;
+        const both = shared(lists[k], lists[m]);
+        return both / (lists[k].length + lists[m].length - both) >= config.sameConcept;
+      });
+      if (!twin) kept.push(m);
+    }
+    chosen = kept.map(m => chosen[m]);
     const M = chosen.length, slot = new Int32Array(corpus.V).fill(-1);
     chosen.forEach((t, m) => { slot[t] = m; });
     // Which papers hold each concept, and how often two concepts share a paper.

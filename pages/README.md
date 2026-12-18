@@ -96,8 +96,10 @@ than half of them are ignored, and at most 4,000 terms are kept.
   per paper, with a preference for sentences that state a finding over sentences that announce an aim. The
   text is the authors'. A quoted sentence is typical wording, not a verified conclusion.
 - [**Hidden links**](https://andrianarivelo.com/ReviewHunter/#insights/gaps): concepts are the keywords (plus
-  recurring title phrases when keywords are few) held by 1 % to 30 % of the papers. Candidate pairs never share
-  a paper but share at least one bridging concept. They are ranked by ln(papers of A × papers of C) + 4 ×
+  recurring title phrases when keywords are few) held by 1 % to 30 % of the papers. British and American
+  spellings are one term, and two phrases cut from one longer name ("ventral tegmental", "tegmental area") that
+  share 70 % of their papers are one concept. Candidate pairs never share a paper but share at least one
+  bridging concept. They are ranked by ln(papers of A × papers of C) + 4 ×
   closeness, where closeness is the cosine between the mean paper vectors of the two concepts. Absent from
   your selection does not mean absent from the literature: search a database before calling it a gap.
 - [**Reading guide**](https://andrianarivelo.com/ReviewHunter/#insights/guide): the route visits the paper closest
