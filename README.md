@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-2.14.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
+[![Version](https://img.shields.io/badge/version-2.15.0-blue)](https://github.com/Andrianarivelo/ReviewHunter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Issues](https://img.shields.io/github/issues/Andrianarivelo/ReviewHunter)](https://github.com/Andrianarivelo/ReviewHunter/issues)
 [![Size](https://img.shields.io/github/repo-size/Andrianarivelo/ReviewHunter.svg)](https://github.com/Andrianarivelo/ReviewHunter)
@@ -23,6 +23,30 @@ Use **Library settings → Export JSON** to back up your references and notes. S
 set up there. **Pair a phone** shows a code to scan. Browse papers and PDFs,
 recompute Insights and send edits back to desktop. My library in the browser stays separate.
 [Set up two-way sync](https://github.com/Andrianarivelo/ReviewHunter/blob/main/pages/README.md#desktop-sync) · [Browser features, limits and build instructions](https://github.com/Andrianarivelo/ReviewHunter/tree/main/pages).
+
+### Neural insights: a small network reads your selection (2.15)
+
+Four new **Insights** views share one small neural network. It is trained on the library or collection you
+select, on your own device, each time the selection changes: about half a second for 170 papers and under
+three seconds for 2,000 (the limit). No model is downloaded and no text leaves the app.
+
+- **Knowledge map** places every paper as a dot: papers that use the same terms sit together, and the
+  regions are the themes the network separates. Change the number of themes without retraining, or
+  colour the dots by year to see where the selection moved.
+- **Synthesis** gives one card per theme: its distinctive terms, its years, and three sentences quoted
+  from its abstracts as written, each with its source. The network only chooses the sentences; nothing
+  is generated.
+- **Hidden links** lists pairs of concepts that no selected paper combines although both are well
+  represented, their papers sit close on the map and other concepts join them.
+- **Reading guide** draws a route through the selection: the most typical paper of each theme, the
+  papers that bridge two themes, the ones that stand apart and the latest core paper of each theme.
+
+What the measurements say (Benchmark S, see below): for finding the nearest papers the network alone is
+as good as matching rare terms, not better; mixing both is what the app uses, and it beats the 2.14
+**Similar papers** by 7 to 13 points of precision. Its real contribution is what term matching cannot
+give: a map, themes and a ranking of sentences. Hidden links are leads, not findings: tested on older
+versus later papers, 7, 7 and 9 of the 14 listed pairs were later combined (50 to 64 %), against 6 to 23 %
+of all candidate pairs, and a pair can be missing simply because your selection is incomplete.
 
 ### Never blocked by a busy port; new collections while saving (2.13)
 
@@ -227,6 +251,9 @@ Click a chart point, keyword or row to inspect the papers behind it.
 - **Words → Paper reach** distinguishes repeated uses from the number of papers using a term.
 - **Goals** can isolate explicit aims and filter by question type using a distribution bar.
 - **Methodology** lets you select a detected method to review the matching papers and source sentences.
+- **Knowledge map**, **Synthesis**, **Hidden links** and **Reading guide** come from a small neural network
+  trained on the selection (2.15, described above). They need at least 12 papers with a title, keywords
+  or an abstract; papers without an abstract are placed by their title and keywords and cannot be quoted.
 
 These three views run locally. Use **Export** for a PNG of the chart, CSV of the underlying
 counts or scores, or JSON with the scoped metadata and results.
@@ -365,6 +392,20 @@ venv, `plot` with a Python that has matplotlib and SciPy; launcher `benchmarks/R
 Word add-in CA were accepted 20/20 with the 2.10 CA and 0/20 with the name-constrained 2.11 CA (Fisher exact
 p = 1.5e-11); in a real Firefox the 2.10 connector code passed 7/9 checks in each of 3 runs (no tab reuse, no
 Referer on PDF requests) and 2.11 passed 9/9 in each run; Chromium 2.11 9/9 (`N_addons.png`, CSVs beside it).
+`benchmarks/benchmark_neural_insights.py` (Benchmark S, 2.14 vs 2.15, launcher
+`benchmarks/Run_Neural_Insights_Benchmark.cmd`; the measurements run the shipped `neural.js` in Node). Nearest
+papers, judged by hidden keywords (public sample, 173 papers) and by keywords or collections of a private
+library (500 and 2,000 papers, numbers only): precision of the 10 nearest papers 0.72 / 0.18 to 0.32 for 2.14
+*Similar papers*, 0.79 / 0.26 to 0.45 for 2.15 (paired Wilcoxon, Holm-corrected, p < 0.001 in all five
+comparisons); against plain TF-IDF on the same text the gain is 0.7 to 2.6 points and significant in one
+comparison of five; the network alone does not differ from TF-IDF. Speed: 0.45 s for 173 papers, 0.82 s for
+500, 2.8 s for 2,000. Hidden links, network trained on the oldest 70 % of the papers and judged on the later
+ones: AUC 0.74 / 0.77 / 0.68 for the shipped ranking, 0.74 / 0.69 / 0.64 for the popularity of the concepts
+alone, 0.44 to 0.56 for the network's direct guess (the first design, dropped for that reason). The weight of
+the shipped ranking was chosen on these same corpora, so its small lead over popularity is an in-sample
+figure. Of the 14 pairs the app lists, 7, 7 and 9 were combined by a later paper, against 5.8 %, 6.5 % and
+23 % of all candidate pairs (hypergeometric p = 4.8e-6, 1.0e-5, 1.1e-3) (`S_neural_insights.png`,
+`S_statistics.csv`, `S_summary.csv`).
 `benchmarks/benchmark_port_fallback.py` (Benchmark O, 2.12 vs 2.13, real launches with a fresh library and port
 each): with another program on the preferred port 2.12 started 0/10 times and 2.13 10/10 (Fisher p = 1.1e-5),
 the other program untouched every time; cold start on a free port 6.08 s vs 2.73 s (paired t-test, n = 10);

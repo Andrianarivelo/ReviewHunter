@@ -25,7 +25,8 @@ copy(packages + 'pdfjs-dist/build/pdf.min.mjs', 'pdf.mjs');
 copy(packages + 'pdfjs-dist/build/pdf.worker.min.mjs', 'pdf.worker.mjs');
 for (const asset of ['worker.js', 'pages.css', 'sample.json', 'logo.svg']) copy(asset);
 for (const asset of ['insights.css', 'workspace.css', 'vendor/alpine.min.js', 'js/goal_views.js',
-                     'js/analysis_views.js', 'js/profile.js', 'js/research.js', 'js/insights.js'])
+                     'js/analysis_views.js', 'js/profile.js', 'js/research.js', 'js/neural.js', 'js/neural_views.js',
+                     'js/insights.js'])
   copy(ui + asset, asset.split('/').pop());
 const desktop = read(ui + 'index.html');
 function extract(start, end) {

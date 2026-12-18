@@ -387,11 +387,12 @@ async def api_insight(kind: str, collection_id: Optional[int] = None, author: Op
                       tag: Optional[str] = None, source: str = "abstract", limit: int = 80,
                       focus: Optional[str] = None, include_sub: bool = True,
                       collection_ids: Annotated[Optional[list[int]], Query()] = None) -> dict:
-    """Insights over a scope: profile | concepts | words | goals | methods (see insight.py)."""
+    """Insights over a scope: profile | corpus | concepts | words | goals | methods (see insight.py)."""
     from . import insight
 
     fns = {
         "profile": lambda: insight.profile(collection_id, author, tag, include_sub, collection_ids),
+        "corpus": lambda: insight.corpus(collection_id, author, tag, include_sub, collection_ids),
         "concepts": lambda: insight.concepts(collection_id, author, tag, limit=limit, focus=focus, include_sub=include_sub, collection_ids=collection_ids),
         "words": lambda: insight.words(collection_id, author, tag, source=source, limit=max(limit, 100), include_sub=include_sub, collection_ids=collection_ids),
         "goals": lambda: insight.goals(collection_id, author, tag, include_sub=include_sub, collection_ids=collection_ids),

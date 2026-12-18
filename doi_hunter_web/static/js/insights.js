@@ -17,7 +17,7 @@
   const METHOD_GROUPS = { drugs: 'Drugs & compounds', interventions: 'Interventions',
     signals: 'Recorded signals', techniques_tools: 'Techniques & tools' };
   const STAGES = ['subjects', 'design', 'manipulation', 'measurement', 'analysis'];
-  const KINDS = { overview: 'Overview', timeline: 'Timeline', trends: 'Topic trends', connections: 'Research connections', similar: 'Similar papers', authors: 'Authors', journals: 'Journals', concepts: 'Concepts', words: 'Words', goals: 'Goals', methods: 'Methodology' };
+  const KINDS = { overview: 'Overview', timeline: 'Timeline', trends: 'Topic trends', connections: 'Research connections', similar: 'Similar papers', authors: 'Authors', journals: 'Journals', concepts: 'Concepts', words: 'Words', goals: 'Goals', methods: 'Methodology', map: 'Knowledge map', synthesis: 'Synthesis', gaps: 'Hidden links', guide: 'Reading guide' };
   const TYPES = { test: 'Test hypothesis', effect: 'Measure effect', mechanism: 'Mechanism', compare: 'Compare', develop: 'Develop method', review: 'Review', describe: 'Describe', unknown: 'No aim detected' };
   const GOAL_PAGE_SIZE = 12;
   const GOAL_COLORS = { test: 1, effect: 0, mechanism: 3, compare: 2, develop: 5, review: 4, describe: 6, unknown: 5 };
@@ -179,7 +179,9 @@
     return {
       insightIcon: ReviewProfile.icon,
       isResearch() { return ReviewResearch.kinds.includes(this.insight.kind); },
-      isProfile() { return this.isResearch() || ReviewProfile.kinds.includes(this.insight.kind); },
+      // Neural insights (neural.js, neural_views.js): one small network trained on the selection, in this browser.
+      isNeural() { return ReviewNeural.kinds.includes(this.insight.kind); },
+      isProfile() { return this.isNeural() || this.isResearch() || ReviewProfile.kinds.includes(this.insight.kind); },
       similarChoices() {
         const s=this.insight;
         if (s.kind!=='similar') return [];
@@ -199,8 +201,8 @@
         this.insight.selected=null; this.renderInsight();
         document.querySelector('.insight-view')?.scrollTo({top:0,behavior:'instant'});
       },
-      highlightResearch(event) { if (this.isResearch()) ReviewResearch.highlight(event); },
-      insight: { topicSource:'keywords', trendOrder:'volume', trendMeasure:'count', linkDest:'journals', linkOrder:'count', seedIndex:0, matchBasis:'both',
+      highlightResearch(event) { if (this.isResearch() || this.isNeural()) ReviewResearch.highlight(event); },
+      insight: { themeCount:0, mapColour:'theme', topicSource:'keywords', trendOrder:'volume', trendMeasure:'count', linkDest:'journals', linkOrder:'count', seedIndex:0, matchBasis:'both',
         profileHTML: '', leftConcept: '', rightConcept: '', plot: 'line', profileQuery: '', wordQuery: '', aimOnly: false, methodId: '', kind: 'concepts', loading: false, data: {}, scope: 'all', includeSub: true, source: 'abstract',
         collectionIds: [], collectionDraft: [], collectionQuery: '', collectionPicker: false,
         goalView: 'atlas', goalKind: '', goalTheme: '', goalQuery: '', goalPage: 0,
@@ -213,6 +215,10 @@
           trends:'How topic frequency and paper share change over time',
           connections:'Which journals and authors connect to each topic?',
           similar:'Find papers with overlapping titles and keywords',
+          map:'Every paper placed by a small neural network trained on this selection',
+          synthesis:'The themes of this selection, in the words of its own abstracts',
+          gaps:'Concepts that sit close together but that no paper combines',
+          guide:'Where to start, what connects the themes, and what stands apart',
           authors: 'Contributors and recurring collaborations', journals: 'Where the papers in your library appear', concepts: 'Themes that connect your literature', words: 'The language of this body of work', goals: 'Research questions, shared themes and evidence across every paper', methods: 'How the science was done, with evidence for every step' })[this.insight.kind]; },
       insightWords() {
         const state = this.insight;
@@ -357,9 +363,19 @@
         s.goalKind = ''; s.goalTheme = ''; s.goalQuery = ''; s.aimOnly = false; s.resultDirection = '';
         s.loading = true; s.error = ''; s.selected = null; s.page = 0; s.goalPage = 0; s.cluster = null;
         try {
-          const data = await api.get('/api/insight/' + (this.isProfile() ? 'profile' : s.kind), params);
+          const data = await api.get('/api/insight/' + (this.isNeural() ? 'corpus' : this.isProfile() ? 'profile' : s.kind), params);
           if (s.request !== request) return;
           s.data = data;
+          if (this.isNeural()) {
+            if (!refresh) { s.themeCount = 0; s.mapColour = 'theme'; }
+            // The network of a selection is trained once and kept while the selection does not change.
+            if (data.papers.length && !ReviewNeural.cached(data.papers)) {
+              s.loading = false;
+              this.renderInsight();                                   // shows the progress panel
+              await ReviewNeural.prepare(data.papers, ReviewNeural.progress);
+              if (s.request !== request) return;
+            }
+          }
           if (this.isResearch() && !refresh) {
             s.trendOrder='volume'; s.linkOrder='count'; s.matchBasis='both';
             s.topicSource=data.papers.some(p=>p.keywords?.length)?'keywords':'terms';
@@ -415,9 +431,9 @@
         const el = event.target.closest('[data-index],[data-go],[data-plot],[data-delta],[data-setting],[data-seed]');
         if (!el) return;
         const { go, plot, delta, setting, value, seed } = el.dataset;
-        if (this.isResearch()) ReviewResearch.highlight({currentTarget:event.currentTarget,target:el,type:'focusout'});
+        if (this.isResearch() || this.isNeural()) ReviewResearch.highlight({currentTarget:event.currentTarget,target:el,type:'focusout'});
         if (seed!==undefined) return this.chooseAnchor(seed);
-        if (['topicSource','trendOrder','trendMeasure','linkDest','linkOrder','matchBasis'].includes(setting)) {
+        if (['topicSource','trendOrder','trendMeasure','linkDest','linkOrder','matchBasis','themeCount','mapColour'].includes(setting)) {
           this.insight[setting]=value;
           this.insight.selected=null;
           this.renderInsight();
@@ -527,7 +543,7 @@
       renderInsight() {
         const s = this.insight; s.actions = []; s.height = HEIGHT; s.width = WIDTH;
         if (this.isProfile()) {
-          const renderer=this.isResearch()?ReviewResearch:ReviewProfile;
+          const renderer=this.isNeural()?ReviewNeural:this.isResearch()?ReviewResearch:ReviewProfile;
           s.profileHTML = renderer.render(Alpine.raw(s), detail => this.insightAction({
             label: detail.label, items: detail.items,
             description: detail.description || paperCount(detail.items.length) + ' in the selected scope.',
@@ -868,6 +884,7 @@
       inspectGoalPaper(paper) { this.insight.selected = this.goalPaperDetail(paper); this.clearItem(); this.$nextTick(() => this.renderInsight()); },
       insightCSV() {
         const d = this.insight.data, kind = this.insight.kind;
+        if (this.isNeural()) return ReviewNeural.csv(Alpine.raw(this.insight));
         if (this.isResearch()) return ReviewResearch.csv(Alpine.raw(this.insight));
         if (this.isProfile()) return ReviewProfile.csv(this.insight);
         if (kind === 'goals' && this.insight.goalView === 'outcomes') return [
@@ -892,15 +909,16 @@
           ...(d.edges || []).map(edge => ['edge', edge.source, edge.target, edge.weight, '', (edge.item_ids || []).join(';'), '', edge.jaccard, !!edge.broad_metadata])];
       },
       insightFormats() {
-        const image=!this.isProfile() || (this.isResearch() && this.insight.profileHTML.includes('<svg class="rs-plot'));
+        const image=!this.isProfile() || ((this.isResearch() || this.isNeural()) && this.insight.profileHTML.includes('<svg class="rs-plot'));
         return image?['png','csv','json']:['csv','json'];
       },
       async exportInsight(format) {
         const s = this.insight, name = `ReviewHunter-${s.kind}-${(s.data.scope?.label || 'library').replace(/[^a-z0-9-]/gi, '_')}`;
         try {
-          const output = format==='json' && this.isResearch() ? {...s.data,analysis:s.kind,table:this.insightCSV()} : s.data;
+          const output = format==='json' && (this.isResearch() || this.isNeural()) ? {...s.data,analysis:s.kind,table:this.insightCSV()} : s.data;
           if (format === 'json') return download(new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' }), name + '.json');
           if (format === 'csv') return download(new Blob(['\ufeff' + this.insightCSV().map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), name + '.csv');
+          if (this.isNeural()) return await downloadFigure(ReviewNeural.figure(Alpine.raw(s),this.insightTitle(),{text,textLines,wrapText}),name);
           if (this.isResearch()) return await downloadFigure(ReviewResearch.figure(Alpine.raw(s),this.insightTitle(),{text,textLines,wrapText}),name);
           const background = this.dark ? '#0f111c' : '#f8f9fb', foreground = this.dark ? '#eef0f4' : '#272b3c';
           const notes = s.kind === 'methods' ? [this.insightLimits(), 'Reporting checks describe available text, not study quality.',

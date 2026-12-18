@@ -80,6 +80,33 @@ try {
   await page.goto(page.url()+'#insights/trends');
   await page.reload();
   await page.locator('.rs-band:visible').first().waitFor();
+  // Neural insights, still offline: the network trains in a worker served from the offline cache,
+  // then the four views draw the sample library and export their table and figure.
+  const neural = {'Knowledge map':'.nn-dot','Synthesis':'.nn-card','Hidden links':'.nn-pair','Reading guide':'.nn-stop'};
+  for (const [name,selector] of Object.entries(neural)) {
+    await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();
+    await page.locator(selector).first().waitFor();
+    assert.equal(await page.locator('.insight-notice').isVisible(),false);
+  }
+  assert.equal(await page.locator('.nn-stop').count(),await page.locator('.nn-stepper span').textContent().then(text=>parseInt(text)));
+  await page.getByRole('navigation').getByRole('button',{name:'Knowledge map',exact:true}).click();
+  assert.equal(await page.locator('.nn-dot').count(),173);
+  assert.ok(await page.evaluate(()=>performance.getEntriesByType('resource').filter(entry=>entry.name.endsWith('/neural.js')).length)>=2,
+    'the network is trained in a worker');
+  await page.locator('.nn-dot').first().hover();
+  assert.ok((await page.locator('.rs-tooltip').textContent()).includes('theme'));
+  assert.ok(await page.locator('.nn-dot.rs-dim').count()>0);
+  await page.locator('.nn-stepper button').first().click();
+  assert.equal(await page.locator('.nn-tag').count(),7);
+  for (const format of ['CSV','PNG']) {
+    await button('Export').click();
+    const [download] = await Promise.all([page.waitForEvent('download'),page.locator('.insight-export-menu button',{hasText:format}).click()]);
+    const bytes = await readFile(await download.path());
+    if (format==='CSV') assert.match(bytes.toString(),/paper_id.*theme_name.*nearest_paper_ids/);
+    else assert.equal(bytes.subarray(1,4).toString(),'PNG');
+  }
+  await page.getByRole('navigation').getByRole('button',{name:'Topic trends',exact:true}).click();
+  await page.locator('.rs-band:visible').first().waitFor();
   await page.evaluate(()=>history.replaceState(null,'',location.pathname));
   await switchTo('Share');
   await switchTo('Title words');
@@ -114,7 +141,9 @@ try {
   await page.reload();
   await page.locator('.rh-trend').waitFor();
   assert.equal(await page.locator('.rh-metric b').first().textContent(),'1');
-  for (const name of ['Timeline','Topic trends','Research connections','Similar papers','Journals','Authors','Concepts','Words','Goals','Methodology']) {
+  // With one paper the neural views say that the selection is too small, in a panel like any other view.
+  for (const name of ['Timeline','Topic trends','Research connections','Similar papers','Journals','Authors','Concepts','Words','Goals','Methodology',
+                      'Knowledge map','Synthesis','Hidden links','Reading guide']) {
     await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();
     await page.locator('.insight-loading').waitFor({state:'hidden'});
     assert.equal(await page.locator('.insight-notice').isVisible(),false);

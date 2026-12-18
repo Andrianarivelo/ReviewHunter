@@ -271,6 +271,33 @@ def profile(collection_id=None, author=None, tag=None, include_sub=True, collect
     }
 
 
+# Characters of abstract sent per paper to the neural insights (neural.js reads no more: CONFIG.abstractChars).
+CORPUS_ABSTRACT_CHARS = 2400
+
+
+def corpus(collection_id=None, author=None, tag=None, include_sub=True, collection_ids=None) -> dict:
+    """Text of the selection for the neural insights (static/js/neural.js).
+
+    The profile fields plus the start of the abstract. The network is trained in the browser, on
+    this device: this payload is the only text it reads and it goes nowhere else. Keywords are the
+    authors' keywords and the indexed subjects; the user's own tags are left out (a tag such as
+    "to read" is not a subject).
+    """
+    items = scope_items(collection_id, author, tag, include_sub, collection_ids=collection_ids)
+    papers = []
+    for it in items:
+        abstract = " ".join((it.get("abstract") or "").split())[:CORPUS_ABSTRACT_CHARS]
+        papers.append({**_item_brief(it), "abstract": abstract,
+                       "keywords": [*_json_list(it.get("keywords")), *_json_list(it.get("subjects"))]})
+    return {
+        "scope": {"label": scope_label(collection_id, author, tag, collection_ids=collection_ids),
+                  "items": len(items), "collection_ids": selected_collection_ids(collection_id, collection_ids)},
+        "limits": {"no_abstract": sum(1 for paper in papers if not paper["abstract"]),
+                   "scope_capped": items.capped, "max_items": MAX_ITEMS},
+        "papers": papers,
+    }
+
+
 class PaperSet:
     """A preselected, in-memory scope for clients without a database (the Pages worker)."""
 

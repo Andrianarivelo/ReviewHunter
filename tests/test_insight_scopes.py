@@ -173,6 +173,39 @@ def test_profile_omits_private_source_text(scoped_library):
         assert set(paper) == {"id", "title", "authors", "year", "journal", "keywords"}
 
 
+def test_corpus_adds_only_the_clipped_abstract_for_the_neural_insights(scoped_library, monkeypatch):
+    """The network trained in the browser reads title, keywords and the start of the abstract, nothing more."""
+    from doi_hunter_web import catalog, insight
+
+    corpus = insight.corpus()
+    assert len(corpus["papers"]) == 5
+    for paper in corpus["papers"]:
+        assert set(paper) == {"id", "title", "authors", "year", "journal", "keywords", "abstract"}
+        assert "focus" not in paper["keywords"] and "other" not in paper["keywords"]      # the user's tags are not subjects
+    assert corpus["limits"] == {"no_abstract": 0, "scope_capped": False, "max_items": insight.MAX_ITEMS}
+    assert corpus["scope"]["items"] == 5
+
+    # Same scope rules as the other insights, an abstract cut at the limit, a paper without abstract counted.
+    f = scoped_library
+    assert len(insight.corpus(collection_ids=[f["parent"]], include_sub=False)["papers"]) == 1
+    catalog.create_item({"title": "No abstract here"})
+    catalog.create_item({"title": "Long one", "abstract": "Sleep   and\nmemory. " * 400, "keywords": ["sleep"]})
+    monkeypatch.setattr(insight, "CORPUS_ABSTRACT_CHARS", 50)
+    later = insight.corpus()
+    assert later["limits"]["no_abstract"] == 1
+    long_one = next(paper for paper in later["papers"] if paper["title"] == "Long one")
+    assert len(long_one["abstract"]) == 50 and "  " not in long_one["abstract"] and "\n" not in long_one["abstract"]
+    assert long_one["keywords"] == ["sleep"]
+
+
+def test_http_corpus_route_follows_the_selected_collections(insight_client, scoped_library):
+    f = scoped_library
+    response = insight_client.get("/api/insight/corpus", params=[("collection_ids", f["parent"]), ("collection_ids", f["sibling"])])
+    assert response.status_code == 200
+    assert response.json()["scope"]["items"] == 3
+    assert all("abstract" in paper for paper in response.json()["papers"])
+
+
 def test_in_memory_scope_works_without_database(monkeypatch):
     from doi_hunter_web import insight
 

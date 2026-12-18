@@ -69,6 +69,42 @@ GitHub Pages serves static assets. GitHub Actions tests and redeploys them after
 
 Overview, Timeline, Topic trends, Research connections, Similar papers, Authors and Journals use the same JavaScript aggregation on desktop and web. For Concepts, Words, Goals and Methodology, a dedicated worker runs the desktop analysis modules in self-hosted Pyodide. Each text analysis is capped at 2,000 papers, with an independent cap for comparisons. Counts, word patterns and inferred research aims need to be interpreted against the available text. A detected method is a cue to read the source.
 
+Knowledge map, Synthesis, Hidden links and Reading guide train a small neural network in the browser, in a
+Web Worker (`neural.js`, the same file on desktop and web), on at most 2,000 papers. The worker is part of the
+offline cache: these views work without a connection.
+
+### Reading the neural views
+
+One network feeds the four views. It reads the title (counted three times), the keywords (three times) and the
+first 2,400 characters of the abstract of each paper, as single words and two-word phrases; common English and
+common abstract wording are left out. Terms seen in fewer than two papers (three above 400 papers) or in more
+than half of them are ignored, and at most 4,000 terms are kept.
+
+- **The network** is shallow: an input vector of 32 numbers per term, a hidden layer that averages the vectors
+  of the terms shown, and one output per term. At each step 60 % of a paper's terms are shown and the network
+  must guess the hidden ones against five random wrong terms (negative sampling, stochastic gradient descent).
+  Terms start from the papers they occur in rather than from noise. One term per paper is set aside: training
+  stops when guessing those stops improving, between 8 and 24 passes. A fixed seed makes the same selection
+  give the same result. A paper's vector is the weighted average of its terms' vectors.
+- [**Knowledge map**](https://andrianarivelo.com/ReviewHunter/#insights/map): the 12 nearest papers of each paper
+  are found with half the network's similarity and half the similarity of shared rare terms (TF-IDF), then
+  the papers are laid out so that neighbours stay close (UMAP's layout step). Themes are groups of close
+  vectors (spherical k-means, 2 to 8 groups), named by the terms far more frequent inside than outside. Near
+  neighbours are meaningful; distances between far regions are not.
+- [**Synthesis**](https://andrianarivelo.com/ReviewHunter/#insights/synthesis): for each theme, sentences of the
+  40 most typical abstracts are placed in the same space and the closest to the theme's centre are quoted, one
+  per paper, with a preference for sentences that state a finding over sentences that announce an aim. The
+  text is the authors'. A quoted sentence is typical wording, not a verified conclusion.
+- [**Hidden links**](https://andrianarivelo.com/ReviewHunter/#insights/gaps): concepts are the keywords (plus
+  recurring title phrases when keywords are few) held by 1 % to 30 % of the papers. Candidate pairs never share
+  a paper but share at least one bridging concept. They are ranked by ln(papers of A × papers of C) + 4 ×
+  closeness, where closeness is the cosine between the mean paper vectors of the two concepts. Absent from
+  your selection does not mean absent from the literature: search a database before calling it a gap.
+- [**Reading guide**](https://andrianarivelo.com/ReviewHunter/#insights/guide): the route visits the paper closest
+  to each theme's centre, from the largest theme to the nearest unvisited one. A bridge has at least two of
+  its 12 nearest papers in another theme. A paper stands apart when its nearest papers are the least similar
+  to it. Typical means central in wording; quality is not assessed.
+
 ### Reading the new charts
 
 All three charts use the selected library or collection. Metadata analyses use the entire selection on Pages and up to 2,000 papers on desktop. Use the evidence panel to see individual papers. PNG exports include chart labels and a legend where needed. CSV and JSON include the numeric results.

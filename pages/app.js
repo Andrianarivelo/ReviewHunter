@@ -142,6 +142,14 @@ window.reviewApp = () => ({
       return {scope:{label,items:inside.length},papers:inside.map(({id,authors,title,year,journal,keywords})=>
         ({id,authors,title,year,journal,keywords}))};
     }
+    // Text of the selection for the neural insights (neural.js trains on it in this browser).
+    if (kind==='corpus') {
+      if (pending) stopAnalysis();
+      const papers=inside.slice(0,2000).map(({id,authors,title,year,journal,keywords,abstract})=>
+        ({id,authors,title,year,journal,keywords,abstract:String(abstract||'').replace(/\s+/g,' ').trim().slice(0,2400)}));
+      return {scope:{label,items:papers.length},papers,
+        limits:{no_abstract:papers.filter(p=>!p.abstract).length,scope_capped:inside.length>2000,max_items:2000}};
+    }
     return analyse({kind,papers:select(inside),comparison:kind==='words'?select(outside):[],
       label,focus:params.focus,source:params.source});
   },
