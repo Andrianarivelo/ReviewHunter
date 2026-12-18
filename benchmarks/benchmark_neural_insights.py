@@ -23,7 +23,11 @@ Statistics (scipy).
     C. AUC with a bootstrap interval over the candidate pairs; shipped ranking against popularity
        and against bridges by paired bootstrap of the AUC difference. Assumption: candidate pairs
        are independent, which is not strictly true (pairs share concepts): intervals are optimistic.
-       Shown list against all candidates: one-sided hypergeometric test.
+       Shown list against all candidates: one-sided hypergeometric test. Shown list against the
+       list that popularity alone, or bridges alone, would have shown (same length, same limit per
+       concept): Fisher's exact test on the counts. Assumption: the two lists are independent
+       samples, which is not true (they can share pairs), and 14 pairs give little power: read the
+       counts, not the p-value.
     Selection bias, stated plainly: the weight of closeness in the shipped ranking (C) and the
     training settings (A) were chosen while looking at these same corpora. C is therefore an
     in-sample comparison for "shipped"; the baselines have no free parameter.
@@ -57,6 +61,8 @@ RANKINGS = ["shipped", "closeness", "popularity", "bridges", "network_guess"]
 RANKING_LABELS = {"shipped": "2.15.0 ranking", "closeness": "closeness alone", "popularity": "popularity",
                   "bridges": "bridges", "network_guess": "network's direct guess"}
 STAGES = {"read": ["read_ms"], "train": ["train_ms"], "map": ["map_ms"], "views": ["themes_ms", "digest_ms", "links_ms", "guide_ms"]}
+LIST_BASELINES = ["popularity", "bridges"]   # C: lists a ranking without the network would have shown
+LIST_REPEAT = 3                    # a concept appears at most this often in a list (as in neural.js links())
 # Figure styling
 FIG_SIZE_IN = (7.6, 2.75)
 FIG_DPI = 300
@@ -163,7 +169,7 @@ def analyse():
     # ---- C. Hidden links ------------------------------------------------------------------
     candidates = pd.read_csv(OUT / "S_links_candidates.csv")
     shown = pd.read_csv(OUT / "S_links_shown.csv")
-    links = {}
+    links, list_hits = {}, {}
     for corpus, part in candidates.groupby("corpus", sort=False):
         y = part["together_later"].to_numpy()
         index = rng.integers(0, len(part), (N_BOOT, len(part)))
@@ -196,12 +202,43 @@ def analyse():
                      "statistic": hits, "p": p, "p_holm": p, "assumption_check": "list drawn without replacement from the candidates; in-sample ranking"})
         summary.append({"panel": "C-list", "corpus": corpus, "item": "shown list", "n": len(listed), "mean": hits / len(listed),
                         "ci_low": base, "ci_high": np.nan, "unit": "share combined later (ci_low = all candidates)"})
+        # The same list rebuilt from the candidates must give the same count (checks top_list against the app).
+        assert int(top_list(part, "shipped", len(listed)).together_later.sum()) == hits, "top_list differs from the list the app shows"
+        # Lists that a ranking without the network would have shown: the fair comparison for the shown list.
+        for other in LIST_BASELINES:
+            other_hits = int(top_list(part, other, len(listed)).together_later.sum())
+            list_hits[(corpus, other)] = other_hits
+            p = float(stats.fisher_exact([[hits, len(listed) - hits], [other_hits, len(listed) - other_hits]])[1])
+            rows.append({"panel": "C", "corpus": corpus, "comparison": f"shown list - {other} list (pairs combined later, of {len(listed)})",
+                         "n": len(listed), "estimate": hits - other_hits, "ci_low": np.nan, "ci_high": np.nan, "test": "Fisher exact, two-sided",
+                         "statistic": other_hits, "p": p, "p_holm": p,
+                         "assumption_check": "lists can share pairs (not independent) and are short: low power, read the counts"})
+            summary.append({"panel": "C-list", "corpus": corpus, "item": f"{other} list", "n": len(listed), "mean": other_hits / len(listed),
+                            "ci_low": base, "ci_high": np.nan, "unit": "share combined later (ci_low = all candidates)"})
+        list_hits[(corpus, "shipped")] = hits
 
     statistics = pd.DataFrame(rows)
     statistics["significant"] = statistics["p_holm"] < ALPHA
     statistics.to_csv(OUT / "S_statistics.csv", index=False, float_format="%.5g")
     pd.DataFrame(summary).to_csv(OUT / "S_summary.csv", index=False, float_format="%.5g")
-    return groups, statistics, speed, links, candidates, shown
+    return groups, statistics, speed, links, candidates, shown, list_hits
+
+
+def top_list(part, ranking: str, size: int, repeat: int = LIST_REPEAT):
+    """The `size` best candidate pairs of one corpus by `ranking`, each concept at most `repeat` times.
+
+    This is the rule the app applies to its own ranking, so every ranking is judged on the list it would show.
+    """
+    used, kept = {}, []
+    for row in part.sort_values(ranking, ascending=False, kind="stable").itertuples():
+        if used.get(row.concept_a, 0) >= repeat or used.get(row.concept_b, 0) >= repeat:
+            continue
+        used[row.concept_a] = used.get(row.concept_a, 0) + 1
+        used[row.concept_b] = used.get(row.concept_b, 0) + 1
+        kept.append(row.Index)
+        if len(kept) == size:
+            break
+    return part.loc[kept]
 
 
 # ======================================================================================
@@ -214,7 +251,7 @@ def plot() -> None:
     import matplotlib.pyplot as plt
     import numpy as np
 
-    groups, statistics, speed, links, candidates, shown = analyse()
+    groups, statistics, speed, links, candidates, shown, list_hits = analyse()
     plt.rcParams.update({"font.size": FONT_SIZE, "axes.spines.top": False, "axes.spines.right": False, "axes.linewidth": 0.6,
                          "xtick.major.width": 0.6, "ytick.major.width": 0.6, "svg.fonttype": "none", "pdf.fonttype": 42})
     fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=FIG_SIZE_IN, gridspec_kw={"width_ratios": [1.7, 0.75, 1.3]}, constrained_layout=True)
@@ -266,12 +303,13 @@ def plot() -> None:
             ax_c.errorbar(x, value, yerr=[[value - low], [high - value]], color="#263247", linewidth=0.6, capsize=1.2, capthick=0.6)
         listed = shown[shown.corpus == corpus]
         part = candidates[candidates.corpus == corpus]
-        ax_c.text(c, 0.335, f"list {listed.together_later.mean():.0%}\nall {part.together_later.mean():.0%}", ha="center", va="bottom",
+        ax_c.text(c, 0.265, f"listed {list_hits[(corpus, 'shipped')]}/{len(listed)}\npopularity {list_hits[(corpus, 'popularity')]}/{len(listed)}\n"
+                           f"all pairs {part.together_later.mean():.0%}", ha="center", va="bottom",
                   fontsize=FONT_SIZE - 1.5, color="#263247", linespacing=1.15)
     ax_c.axhline(0.5, color="#263247", linewidth=0.6, linestyle=(0, (3, 3)))
     ax_c.set_xticks(range(len(corpora)), [f"{corpus}\n{int((candidates.corpus == corpus).sum())} pairs" for corpus in corpora], fontsize=FONT_SIZE - 1)
     ax_c.set_ylabel("AUC (0.5 = chance)")
-    ax_c.set_ylim(0.32, 1.0)
+    ax_c.set_ylim(0.26, 1.0)
     ax_c.set_title("C  Hidden links vs later papers", loc="left", fontsize=FONT_SIZE + 1, fontweight="bold")
     ax_c.legend(frameon=False, fontsize=FONT_SIZE - 1.5, loc="upper right", handlelength=0.9, borderaxespad=0.1, ncol=2, columnspacing=0.9)
 

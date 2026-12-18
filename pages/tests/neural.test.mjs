@@ -29,6 +29,22 @@ test('terms: stop words end a phrase, plurals fold, a keyword is one term only w
     ['Sleep helps, e.g. in rats.', 'It was shown by J. Smith in 2020!', 'Is it so?']);
 });
 
+test('real libraries: file names in titles give no term, joined highlights are cut, one old paper does not flatten the years', () => {
+  // A title that is a file name ("A book (z-lib.org).pdf") must not produce a theme called "pdf".
+  const terms = [];
+  core.eachTerm('Python for neuroscience (z-lib.org).pdf', (term, raw) => { if (raw !== null) terms.push(term); });
+  assert.deepEqual(terms, ['python', 'neuroscience']);
+  // Highlights joined by ".," are separate sentences, and the comma is not quoted.
+  assert.deepEqual(core.sentences('Arousal falls during sleep., Memory improves after it. As shown by Smith et al., sleep helps.'),
+    ['Arousal falls during sleep.', 'Memory improves after it.', 'As shown by Smith et al., sleep helps.']);
+  // One paper dated 1860: the year strips start at the bulk of the selection and say so.
+  const aged = papers.map((paper, i) => i ? paper : {...paper, year: 1860});
+  const {html} = draw('synthesis', {data: {papers: aged, limits: {no_abstract: 0}}});
+  assert.match(html, /<span>≤(19|20)\d\d<\/span>/);
+  assert.doesNotMatch(html, /<span>1860<\/span>/);
+  assert.match(draw('map', {mapColour: 'year', data: {papers: aged, limits: {no_abstract: 0}}}).html, /nn-yearkey"><span>≤/);
+});
+
 test('the same selection always gives the same model', () => {
   const again = core.build(papers);
   assert.deepEqual(Array.from(again.xy), Array.from(model.xy));

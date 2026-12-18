@@ -69,7 +69,9 @@
     'whether among versus vs via may can could remain remains remained unclear understood understanding little much many better ' +
     'best further need needed needs future current currently work review overview evidence research revealed reveal reveals ' +
     'indicate indicates indicated indicating addition additionally importantly finally together following followed respectively ' +
-    'copyright rights reserved elsevier wiley springer authors author published license abstract keywords doi http https www').split(' '));
+    'copyright rights reserved elsevier wiley springer authors author published license abstract keywords doi http https www ' +
+    // leftovers of file names and addresses in titles ("A book (z-lib.org).pdf")
+    'pdf epub djvu mobi docx z-lib zlib libgen org com html htm').split(' '));
 
   // ======================================================================================
   // Small tools
@@ -774,15 +776,17 @@
   function sentences(text) {
     const out = [];
     let start = 0;
-    const source = clean(text), cut = /[.!?]+["')\]]*\s+(?=[\p{Lu}\d(\["'])/gu;
+    // A comma right after the full stop is the mark of joined highlights ("... falls., Sleep rises."): cut there too.
+    const source = clean(text), cut = /[.!?]+["')\]]*,?\s+(?=[\p{Lu}\d(\["'])/gu;
     const push = end => {
-      let piece = source.slice(start, end).trim();
+      let piece = source.slice(start, end).trim().replace(/([.!?]["')\]]*),$/, '$1');
       while (SECTION.test(piece)) piece = piece.replace(SECTION, '');
       if (piece) out.push(piece);
       start = end;
     };
     for (let match; (match = cut.exec(source));) {
       const end = match.index + match[0].length, before = source.slice(start, match.index + 1);
+      // (match.index + 1 ends on the first full stop, so "et al., Smith" and "e.g., Smith" are still recognised below)
       if (ABBREVIATION.test(before)) continue;          // "e.g. Smith" or "J. Smith": not the end
       push(end);
     }

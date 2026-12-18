@@ -45,8 +45,9 @@ What the measurements say (Benchmark S, see below): for finding the nearest pape
 as good as matching rare terms, not better; mixing both is what the app uses, and it beats the 2.14
 **Similar papers** by 7 to 13 points of precision. Its real contribution is what term matching cannot
 give: a map, themes and a ranking of sentences. Hidden links are leads, not findings: tested on older
-versus later papers, 7, 7 and 9 of the 14 listed pairs were later combined (50 to 64 %), against 6 to 23 %
-of all candidate pairs, and a pair can be missing simply because your selection is incomplete.
+versus later papers, 7, 7 and 9 of the 14 listed pairs were later combined, against 4, 3 and 8 for a list
+made of the most frequent concepts alone (too few pairs to call that difference proven) and 6 to 23 % of
+all candidate pairs. A pair can also be missing simply because your selection is incomplete.
 
 ### Never blocked by a busy port; new collections while saving (2.13)
 
@@ -396,16 +397,19 @@ Referer on PDF requests) and 2.11 passed 9/9 in each run; Chromium 2.11 9/9 (`N_
 `benchmarks/Run_Neural_Insights_Benchmark.cmd`; the measurements run the shipped `neural.js` in Node). Nearest
 papers, judged by hidden keywords (public sample, 173 papers) and by keywords or collections of a private
 library (500 and 2,000 papers, numbers only): precision of the 10 nearest papers 0.72 / 0.18 to 0.32 for 2.14
-*Similar papers*, 0.79 / 0.26 to 0.45 for 2.15 (paired Wilcoxon, Holm-corrected, p < 0.001 in all five
-comparisons); against plain TF-IDF on the same text the gain is 0.7 to 2.6 points and significant in one
-comparison of five; the network alone does not differ from TF-IDF. Speed: 0.45 s for 173 papers, 0.82 s for
-500, 2.8 s for 2,000. Hidden links, network trained on the oldest 70 % of the papers and judged on the later
+*Similar papers*, 0.79 / 0.27 to 0.45 for 2.15 (paired Wilcoxon, Holm-corrected, p < 0.001 in all five
+comparisons); against plain TF-IDF on the same text the gain is 0.7 to 2.7 points and significant in two
+comparisons of five (both on 2,000 papers); the network alone does not differ from TF-IDF. Speed: 0.44 s for
+173 papers, 0.78 s for 500, 2.8 s for 2,000 in Node; in Chromium, 2,000 papers of a real library (a third
+without abstract) were on screen 2.3 s after the click. Hidden links, network trained on the oldest 70 % of the papers and judged on the later
 ones: AUC 0.74 / 0.77 / 0.68 for the shipped ranking, 0.74 / 0.69 / 0.64 for the popularity of the concepts
 alone, 0.44 to 0.56 for the network's direct guess (the first design, dropped for that reason). The weight of
 the shipped ranking was chosen on these same corpora, so its small lead over popularity is an in-sample
 figure. Of the 14 pairs the app lists, 7, 7 and 9 were combined by a later paper, against 5.8 %, 6.5 % and
-23 % of all candidate pairs (hypergeometric p = 4.8e-6, 1.0e-5, 1.1e-3) (`S_neural_insights.png`,
-`S_statistics.csv`, `S_summary.csv`).
+23 % of all candidate pairs (hypergeometric p = 4.8e-6, 1.0e-5, 1.1e-3). A list of the same length ranked by
+popularity alone gives 4, 3 and 8, and by the number of bridges alone 5, 7 and 9: with 14 pairs neither
+difference is significant (Fisher p from 0.24 to 1), so the list is better than chance but not shown to be
+better than these simpler rankings (`S_neural_insights.png`, `S_statistics.csv`, `S_summary.csv`).
 `benchmarks/benchmark_port_fallback.py` (Benchmark O, 2.12 vs 2.13, real launches with a fresh library and port
 each): with another program on the preferred port 2.12 started 0/10 times and 2.13 10/10 (Fisher p = 1.1e-5),
 the other program untouched every time; cold start on a free port 6.08 s vs 2.73 s (paired t-test, n = 10);

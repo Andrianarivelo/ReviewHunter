@@ -342,8 +342,9 @@
 .nn-card h3 { margin:16px 0 8px; font-size:11.5px; font-weight:700; letter-spacing:.7px; text-transform:uppercase; color:var(--im-muted); }
 .nn-badge { display:inline-grid; place-items:center; flex:none; width:25px; height:25px; border-radius:50%; border:2px solid var(--c,var(--im-text)); font-size:12.5px; font-weight:700; color:var(--im-text); background:var(--im-panel); }
 .nn-years { display:flex; align-items:end; gap:8px; font-size:11.5px; color:var(--im-muted); margin-bottom:12px; }
-.nn-years div { display:flex; align-items:end; gap:2px; height:30px; flex:1; max-width:230px; border-bottom:1px solid var(--im-border); }
-.nn-years i { flex:1; max-width:5px; min-width:2px; background:var(--c); border-radius:2px 2px 0 0; }
+/* The strip is as wide as its bars, so the last year is written where the bars end. */
+.nn-years div { display:flex; align-items:end; gap:2px; height:30px; flex:0 1 auto; max-width:230px; border-bottom:1px solid var(--im-border); }
+.nn-years i { flex:0 1 5px; min-width:2px; background:var(--c); border-radius:2px 2px 0 0; }
 .nn-chips { display:flex; flex-wrap:wrap; gap:6px; }
 .nn-chip { padding:4px 10px; border-radius:20px; border:1px solid var(--im-border); font-size:12.5px; font-weight:550; }
 .nn-chip b { color:var(--im-muted); font-weight:500; margin-left:3px; }

@@ -27,6 +27,7 @@
     hullShare: 0.9,          // map: share of a theme's papers inside its outline (the farthest are left out)
     nearest: 6,              // papers listed with a paper when its dot is opened
     quotes: 3,               // synthesis: sentences quoted per theme
+    yearTrim: 0.02,          // share of the oldest papers gathered at the start of a year axis (one paper of 1860 must not flatten it)
     yearBins: 16,            // synthesis: most bars in a theme's year strip
     pairs: NN.CONFIG.listedLinks,   // hidden links: pairs listed and drawn (set in neural.js)
     wheel: 700,              // hidden links: size of the wheel (SVG units)
@@ -79,7 +80,7 @@
   function yearColour(year, first, last) {
     if (year == null) return NO_YEAR;
     const ramp = dark() ? [...YEAR_RAMP].reverse() : YEAR_RAMP;
-    const place = (last > first ? (year - first) / (last - first) : 1) * (ramp.length - 1), step = Math.min(ramp.length - 2, Math.floor(place));
+    const place = (last > first ? clamp((year - first) / (last - first), 0, 1) : 1) * (ramp.length - 1), step = Math.min(ramp.length - 2, Math.floor(place));
     return blend(ramp[step], ramp[step + 1], place - step);
   }
 
@@ -232,13 +233,13 @@
     const {papers, model, grouping, wait} = prepared(s);
     if (wait) return wait;
     const f = frame(model), byYear = s.mapColour === 'year';
-    const years = papers.map(yearOf).filter(year => year != null), first = Math.min(...years), last = Math.max(...years);
+    const span = yearSpan(papers), {years, first, last} = span;
     const fill = byYear && years.length ? paper => yearColour(yearOf(paper), first, last) : null;
     const controls = `<div class="nn-controls">${stepper(grouping)}${years.length ? choice({mapColour: byYear ? 'year' : 'theme'}, 'mapColour', [['theme', 'Themes'], ['year', 'Years']]) : ''}</div>`;
     const chart = `<svg class="rs-plot nn-tall nn-figure" viewBox="0 0 ${f.W} ${f.H}" role="group" aria-label="Map of ${plural(model.placed)} in ${grouping.k} themes">` +
       regions(grouping, f) + dots(model, grouping, papers, f, act, fill) + tags(grouping, f, act, papers) + '</svg>';
     const ramp = dark() ? [...YEAR_RAMP].reverse() : YEAR_RAMP;
-    const key = fill ? `<div class="nn-yearkey"><span>${first}</span><i style="background:linear-gradient(90deg,${ramp.join(',')})"></i><span>${last}</span>` +
+    const key = fill ? `<div class="nn-yearkey"><span>${span.from}</span><i style="background:linear-gradient(90deg,${ramp.join(',')})"></i><span>${last}</span>` +
       (years.length < model.placed ? `<i class="nn-noyear"></i><span>no year</span>` : '') + '</div>' : '';
     const left = model.N - model.placed, t = model.training;
     const facts = [[model.placed.toLocaleString(), 'papers placed'], [model.V.toLocaleString(), 'terms it knows'], [t.weights.toLocaleString(), 'numbers learnt'],
@@ -265,22 +266,37 @@
     return out;
   }
 
+  /**
+   * The years a year axis covers. A few very old papers (or one wrong date) would flatten every strip, so
+   * the axis starts where the oldest `VIEW.yearTrim` of the dated papers end and they are gathered there.
+   * @returns {{years:number[], first:number, last:number, early:number, from:string}} `early` papers are older
+   *   than `first`; `from` is the label of the start ("≤1990" when some are)
+   */
+  function yearSpan(papers) {
+    const years = papers.map(yearOf).filter(year => year != null).sort((a, b) => a - b);
+    if (!years.length) return {years, first: 0, last: 0, early: 0, from: ''};
+    const oldest = years[0], last = years[years.length - 1], fence = years[Math.floor(VIEW.yearTrim * years.length)];
+    const first = fence - oldest > 5 ? fence : oldest;            // a gap of a few years is not worth a cut
+    const early = years.filter(year => year < first).length;
+    return {years, first, last, early, from: (early ? '≤' : '') + first};
+  }
+
   /** Papers per year of a theme as a strip of thin bars, binned when the years are many. */
-  function yearStrip(theme, papers, first, last) {
-    const span = last - first + 1, size = Math.ceil(span / VIEW.yearBins), bins = new Array(Math.ceil(span / size)).fill(0);
+  function yearStrip(theme, papers, span) {
+    const {first, last} = span, length = last - first + 1, size = Math.ceil(length / VIEW.yearBins), bins = new Array(Math.ceil(length / size)).fill(0);
     let dated = 0;
-    for (const i of theme.members) { const year = yearOf(papers[i]); if (year != null) { bins[Math.floor((year - first) / size)]++; dated++; } }
+    for (const i of theme.members) { const year = yearOf(papers[i]); if (year != null) { bins[clamp(Math.floor((year - first) / size), 0, bins.length - 1)]++; dated++; } }
     if (!dated) return '';
     const most = Math.max(...bins), mid = median(theme.members.map(i => yearOf(papers[i])).filter(year => year != null));
-    return `<div class="nn-years" title="Papers per ${size > 1 ? size + ' years' : 'year'}, ${first} to ${last}. Median year ${mid}.">` +
-      `<span>${first}</span><div>${bins.map(n => `<i style="height:${n ? Math.max(8, Math.round(100 * n / most)) : 0}%"></i>`).join('')}</div><span>${last}</span></div>`;
+    return `<div class="nn-years" title="Papers per ${size > 1 ? size + ' years' : 'year'}, ${span.early ? first + ' or earlier' : first} to ${last}. Median year ${mid}.">` +
+      `<span>${span.from}</span><div>${bins.map(n => `<i style="height:${n ? Math.max(8, Math.round(100 * n / most)) : 0}%"></i>`).join('')}</div><span>${last}</span></div>`;
   }
 
   function synthesisView(s, act) {
     const {papers, model, grouping, wait} = prepared(s);
     if (wait) return wait;
     grouping.digest ??= core.digest(model, grouping, papers, VIEW.quotes);
-    const years = papers.map(yearOf).filter(year => year != null), first = Math.min(...years), last = Math.max(...years);
+    const span = yearSpan(papers), years = span.years;
     // Shares of the themes as one bar: segments with a gap, the number of each theme under it.
     const W = 1000, gap = 3;
     let x = 0;
@@ -300,7 +316,7 @@
       const typical = theme.members.slice(0, 3).map(i => `<button type="button" class="nn-typical" ${mark(act, papers[i].title, [papers[i]], `One of the most typical papers of theme ${theme.index + 1}.`)}>${esc(trim(papers[i].title, 110))} <small>${esc(cite(papers[i]))}</small></button>`).join('');
       return `<section class="rh-panel rs-panel nn-card" data-series="${theme.index}" ${tint(theme.index)}>
         <header><span class="nn-badge">${theme.index + 1}</span><h2>${esc(theme.name)}</h2><b>${plural(theme.size)}</b></header>
-        ${years.length ? yearStrip(theme, papers, first, last) : ''}<div class="nn-chips">${terms}</div>
+        ${years.length ? yearStrip(theme, papers, span) : ''}<div class="nn-chips">${terms}</div>
         <h3>In the authors' words</h3>${quotes}<h3>Most typical papers</h3><div class="nn-typicals">${typical}</div></section>`;
     }).join('');
     const mute = s.data.limits?.no_abstract || 0;

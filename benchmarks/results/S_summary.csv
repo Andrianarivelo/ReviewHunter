@@ -6,69 +6,75 @@ A,sample · keywords,blend,173,0.79191,0.76012,0.82139,precision_at_10
 A,sample · keywords,smoothed,173,0.75087,0.7185,0.78382,precision_at_10
 A,library-500 · keywords,previous,152,0.17961,0.14868,0.21053,precision_at_10
 A,library-500 · keywords,tfidf,152,0.25263,0.2125,0.29342,precision_at_10
-A,library-500 · keywords,network,152,0.25,0.21117,0.29474,precision_at_10
-A,library-500 · keywords,blend,152,0.26382,0.22169,0.30789,precision_at_10
-A,library-500 · keywords,smoothed,152,0.24474,0.20461,0.28816,precision_at_10
+A,library-500 · keywords,network,152,0.25592,0.21446,0.30002,precision_at_10
+A,library-500 · keywords,blend,152,0.26645,0.22303,0.30923,precision_at_10
+A,library-500 · keywords,smoothed,152,0.24342,0.20327,0.29013,precision_at_10
 A,library-500 · collections,previous,307,0.31857,0.29186,0.34593,precision_at_10
-A,library-500 · collections,tfidf,307,0.43876,0.40586,0.47102,precision_at_10
-A,library-500 · collections,network,307,0.43713,0.40325,0.47166,precision_at_10
-A,library-500 · collections,blend,307,0.45147,0.41694,0.48502,precision_at_10
-A,library-500 · collections,smoothed,307,0.45016,0.41531,0.48502,precision_at_10
+A,library-500 · collections,tfidf,307,0.43844,0.40586,0.47101,precision_at_10
+A,library-500 · collections,network,307,0.42248,0.38925,0.45734,precision_at_10
+A,library-500 · collections,blend,307,0.45081,0.41694,0.48437,precision_at_10
+A,library-500 · collections,smoothed,307,0.44756,0.41173,0.48111,precision_at_10
 A,library-2000 · keywords,previous,576,0.3151,0.29497,0.33594,precision_at_10
 A,library-2000 · keywords,tfidf,576,0.39219,0.36857,0.41632,precision_at_10
-A,library-2000 · keywords,network,576,0.38455,0.36042,0.40972,precision_at_10
-A,library-2000 · keywords,blend,576,0.40174,0.37674,0.42604,precision_at_10
-A,library-2000 · keywords,smoothed,576,0.38733,0.36302,0.41077,precision_at_10
+A,library-2000 · keywords,network,576,0.38507,0.36059,0.40816,precision_at_10
+A,library-2000 · keywords,blend,576,0.40538,0.38055,0.43003,precision_at_10
+A,library-2000 · keywords,smoothed,576,0.38281,0.35885,0.40642,precision_at_10
 A,library-2000 · collections,previous,665,0.32361,0.3015,0.34617,precision_at_10
-A,library-2000 · collections,tfidf,665,0.41624,0.39052,0.44165,precision_at_10
-A,library-2000 · collections,network,665,0.41353,0.38812,0.43865,precision_at_10
-A,library-2000 · collections,blend,665,0.44195,0.41669,0.46722,precision_at_10
-A,library-2000 · collections,smoothed,665,0.43835,0.41338,0.46496,precision_at_10
+A,library-2000 · collections,tfidf,665,0.41639,0.39053,0.4418,precision_at_10
+A,library-2000 · collections,network,665,0.42421,0.39895,0.44827,precision_at_10
+A,library-2000 · collections,blend,665,0.44361,0.4185,0.46917,precision_at_10
+A,library-2000 · collections,smoothed,665,0.44045,0.41503,0.46767,precision_at_10
 A-seeds,sample · keywords,network,5,0.75848,0.7514,0.7671,"mean precision, min and max over seeds"
 A-seeds,sample · keywords,blend,5,0.7874,0.7827,0.796,"mean precision, min and max over seeds"
 A-seeds,sample · keywords,smoothed,5,0.75526,0.7497,0.7647,"mean precision, min and max over seeds"
-A-seeds,library-500 · keywords,network,5,0.25262,0.2487,0.2572,"mean precision, min and max over seeds"
-A-seeds,library-500 · keywords,blend,5,0.26012,0.2533,0.2651,"mean precision, min and max over seeds"
-A-seeds,library-500 · keywords,smoothed,5,0.24578,0.2408,0.2526,"mean precision, min and max over seeds"
-A-seeds,library-500 · collections,network,5,0.42536,0.4147,0.4371,"mean precision, min and max over seeds"
-A-seeds,library-500 · collections,blend,5,0.44718,0.441,0.4515,"mean precision, min and max over seeds"
-A-seeds,library-500 · collections,smoothed,5,0.4398,0.4316,0.4502,"mean precision, min and max over seeds"
-A-seeds,library-2000 · keywords,network,5,0.38756,0.3845,0.3931,"mean precision, min and max over seeds"
-A-seeds,library-2000 · keywords,blend,5,0.40374,0.4005,0.4092,"mean precision, min and max over seeds"
-A-seeds,library-2000 · keywords,smoothed,5,0.38652,0.3835,0.3922,"mean precision, min and max over seeds"
-A-seeds,library-2000 · collections,network,5,0.41756,0.4135,0.4274,"mean precision, min and max over seeds"
-A-seeds,library-2000 · collections,blend,5,0.44238,0.4394,0.4487,"mean precision, min and max over seeds"
-A-seeds,library-2000 · collections,smoothed,5,0.43658,0.4326,0.4409,"mean precision, min and max over seeds"
-B,sample (173 papers),read,5,71.46,65.425,77.495,ms (mean ± SD)
-B,sample (173 papers),train,5,131.1,120.94,141.26,ms (mean ± SD)
-B,sample (173 papers),map,5,115.26,83.876,146.64,ms (mean ± SD)
-B,sample (173 papers),views,5,133.66,121.62,145.7,ms (mean ± SD)
-B,sample (173 papers),total,5,451.5,415.16,487.84,ms (mean ± SD)
-B,library-500 (500 papers),read,5,124.72,119.13,130.31,ms (mean ± SD)
-B,library-500 (500 papers),train,5,326.44,305.76,347.12,ms (mean ± SD)
-B,library-500 (500 papers),map,5,241.92,219.03,264.81,ms (mean ± SD)
-B,library-500 (500 papers),views,5,126.42,121.47,131.37,ms (mean ± SD)
-B,library-500 (500 papers),total,5,819.5,785.67,853.33,ms (mean ± SD)
-B,library-2000 (2000 papers),read,5,499,490.3,507.7,ms (mean ± SD)
-B,library-2000 (2000 papers),train,5,1285.1,1244,1326.2,ms (mean ± SD)
-B,library-2000 (2000 papers),map,5,748.28,694.13,802.43,ms (mean ± SD)
-B,library-2000 (2000 papers),views,5,240.12,227.87,252.37,ms (mean ± SD)
-B,library-2000 (2000 papers),total,5,2772.6,2697.9,2847.4,ms (mean ± SD)
+A-seeds,library-500 · keywords,network,5,0.25722,0.2493,0.2638,"mean precision, min and max over seeds"
+A-seeds,library-500 · keywords,blend,5,0.26498,0.2566,0.2697,"mean precision, min and max over seeds"
+A-seeds,library-500 · keywords,smoothed,5,0.2496,0.2434,0.2599,"mean precision, min and max over seeds"
+A-seeds,library-500 · collections,network,5,0.42496,0.4199,0.4303,"mean precision, min and max over seeds"
+A-seeds,library-500 · collections,blend,5,0.44878,0.4417,0.4537,"mean precision, min and max over seeds"
+A-seeds,library-500 · collections,smoothed,5,0.44326,0.4339,0.4534,"mean precision, min and max over seeds"
+A-seeds,library-2000 · keywords,network,5,0.3865,0.3818,0.3894,"mean precision, min and max over seeds"
+A-seeds,library-2000 · keywords,blend,5,0.4035,0.401,0.4054,"mean precision, min and max over seeds"
+A-seeds,library-2000 · keywords,smoothed,5,0.3871,0.3828,0.3918,"mean precision, min and max over seeds"
+A-seeds,library-2000 · collections,network,5,0.41896,0.4131,0.4242,"mean precision, min and max over seeds"
+A-seeds,library-2000 · collections,blend,5,0.44012,0.4373,0.4436,"mean precision, min and max over seeds"
+A-seeds,library-2000 · collections,smoothed,5,0.4361,0.4316,0.4405,"mean precision, min and max over seeds"
+B,sample (173 papers),read,5,67.66,63.426,71.894,ms (mean ± SD)
+B,sample (173 papers),train,5,129.96,121.01,138.91,ms (mean ± SD)
+B,sample (173 papers),map,5,100.48,70.603,130.36,ms (mean ± SD)
+B,sample (173 papers),views,5,138.2,123.92,152.48,ms (mean ± SD)
+B,sample (173 papers),total,5,436.36,396.72,476,ms (mean ± SD)
+B,library-500 (500 papers),read,5,126.76,119.36,134.16,ms (mean ± SD)
+B,library-500 (500 papers),train,5,290.12,281.68,298.56,ms (mean ± SD)
+B,library-500 (500 papers),map,5,226.3,205.91,246.69,ms (mean ± SD)
+B,library-500 (500 papers),views,5,133.22,127.82,138.62,ms (mean ± SD)
+B,library-500 (500 papers),total,5,776.48,769.11,783.85,ms (mean ± SD)
+B,library-2000 (2000 papers),read,5,500.12,478.52,521.72,ms (mean ± SD)
+B,library-2000 (2000 papers),train,5,1257.5,1224.5,1290.5,ms (mean ± SD)
+B,library-2000 (2000 papers),map,5,746.74,697.69,795.79,ms (mean ± SD)
+B,library-2000 (2000 papers),views,5,279.32,260.24,298.4,ms (mean ± SD)
+B,library-2000 (2000 papers),total,5,2783.8,2767.8,2799.9,ms (mean ± SD)
 C,sample,shipped,2947,0.736,0.69941,0.7704,AUC (bootstrap 95 %)
 C,sample,closeness,2947,0.57425,0.53209,0.61598,AUC (bootstrap 95 %)
 C,sample,popularity,2947,0.73658,0.6985,0.77223,AUC (bootstrap 95 %)
 C,sample,bridges,2947,0.72811,0.68425,0.76577,AUC (bootstrap 95 %)
 C,sample,network_guess,2947,0.43991,0.38969,0.48898,AUC (bootstrap 95 %)
 C-list,sample,shown list,14,0.5,0.058025,,share combined later (ci_low = all candidates)
+C-list,sample,popularity list,14,0.28571,0.058025,,share combined later (ci_low = all candidates)
+C-list,sample,bridges list,14,0.35714,0.058025,,share combined later (ci_low = all candidates)
 C,library-500,shipped,5860,0.77329,0.74883,0.79612,AUC (bootstrap 95 %)
 C,library-500,closeness,5860,0.67818,0.65249,0.70174,AUC (bootstrap 95 %)
 C,library-500,popularity,5860,0.69304,0.6648,0.72056,AUC (bootstrap 95 %)
 C,library-500,bridges,5860,0.73705,0.71101,0.76385,AUC (bootstrap 95 %)
 C,library-500,network_guess,5860,0.53563,0.50456,0.56601,AUC (bootstrap 95 %)
 C-list,library-500,shown list,14,0.5,0.064505,,share combined later (ci_low = all candidates)
+C-list,library-500,popularity list,14,0.21429,0.064505,,share combined later (ci_low = all candidates)
+C-list,library-500,bridges list,14,0.5,0.064505,,share combined later (ci_low = all candidates)
 C,library-2000,shipped,2074,0.67907,0.6528,0.70685,AUC (bootstrap 95 %)
 C,library-2000,closeness,2074,0.60682,0.5788,0.63582,AUC (bootstrap 95 %)
 C,library-2000,popularity,2074,0.63719,0.61047,0.66463,AUC (bootstrap 95 %)
 C,library-2000,bridges,2074,0.62279,0.59469,0.65062,AUC (bootstrap 95 %)
 C,library-2000,network_guess,2074,0.56381,0.53494,0.59289,AUC (bootstrap 95 %)
 C-list,library-2000,shown list,14,0.64286,0.23095,,share combined later (ci_low = all candidates)
+C-list,library-2000,popularity list,14,0.57143,0.23095,,share combined later (ci_low = all candidates)
+C-list,library-2000,bridges list,14,0.64286,0.23095,,share combined later (ci_low = all candidates)
