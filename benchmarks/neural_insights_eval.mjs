@@ -22,7 +22,8 @@
 //      The weight 4 of the shipped ranking was chosen on these same corpora (see the README).
 //
 // The public sample (pages/sample.json) is always measured. A private library can be added with
-// --private <file.json> (a read-only export: [{title, abstract, keywords, year, collections}]):
+// --private <file.json> (a read-only export written by benchmarks/export_library_text.py:
+// [{title, abstract, keywords, year, collections}]):
 // only numbers are written for it, never a title, a keyword or an id.
 //
 // Usage:  node benchmarks/neural_insights_eval.mjs [--private <file.json>]
