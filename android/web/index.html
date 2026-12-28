@@ -25,8 +25,8 @@
       <button class="square" aria-label="Library settings" @click="show('about')"><icon name="settings-2"></icon></button>
     </header>
     <p class="alert" role="alert" x-show="localError && !mirror" x-text="localError"></p>
-    <button class="queue-notice" x-show="driveError || (mirror && (pendingEdits || syncConflict))" @click="show('drive')">
-      <icon name="cloud"></icon><span x-text="syncConflict?'Edit conflict · Review on desktop':driveError?'Sync interrupted · Check Drive':pendingEdits+' pending · Open desktop to finish syncing'"></span>
+    <button class="queue-notice" x-show="driveError || (mirror && (pendingEdits || syncConflict || conflicts.length))" @click="show('drive')">
+      <icon name="cloud"></icon><span x-text="conflicts.length?'Review conflicting changes':syncConflict?'Edit conflict · Review on desktop':driveError?'Sync interrupted · Check Drive':pendingEdits+' pending · Open desktop to finish syncing'"></span>
     </button>
     <main>
       <!-- insights -->
@@ -34,7 +34,7 @@
         <section class="library-list">
           <div class="shelf" x-show="!query && virtual==='all'">
             <button class="library-title" @click="show('libraries')">
-              <small x-text="mirror?'GOOGLE DRIVE':demo?'SAMPLE LIBRARY':'ON THIS DEVICE'"></small>
+              <small x-text="portable?'ON THIS DEVICE':mirror?'GOOGLE DRIVE':demo?'SAMPLE LIBRARY':'ON THIS DEVICE'"></small>
               <h1 x-text="demo && !mirror?'Sleep & memory':libraryName"></h1>
               <span x-text="paperCount(items.length)+'  ·  '+collections.length+(collections.length===1?' collection':' collections')"></span>
             </button>
@@ -98,9 +98,9 @@
         <template x-if="modal==='libraries'">
           <div class="choices">
             <button @click="selectLibrary(false)"><icon name="library-big"></icon>My library<small x-text="paperCount(personal.length)"></small></button>
-            <button @click="show('drive')"><icon name="cloud"></icon>Desktop library<small x-text="driveStatus()"></small></button>
+            <button @click="show('drive')"><icon name="cloud"></icon>Drive &amp; files<small x-text="driveStatus()"></small></button>
             <button @click="selectLibrary(true)"><icon name="book-open"></icon>Sample library<small>Sleep &amp; memory</small></button>
-            <p>My library stays on this phone. Connect Drive to read and edit the separate library from your computer.</p>
+            <p>My library stays on this phone. Open Drive to connect or exchange a library file with the web app.</p>
           </div>
         </template>
         <template x-if="modal==='collections'">
@@ -126,6 +126,16 @@
               <div>
                 <template x-if="!paired">
                   <div class="sync-help">
+                    <section class="browser-login">
+                      <h3>Automatic sync</h3>
+                      <p>Use your paired browser or sign in there with a Google Web client ID. This phone receives temporary access to ReviewHunter files for up to one hour.</p>
+                      <button class="secondary login" x-show="!connectCode" @click="startBrowser()" :disabled="syncing"><icon name="globe"></icon>Connect through web app</button>
+                      <div x-show="connectCode" class="peer-card">
+                        <p>Enter these six digits on <b>andrianarivelo.com</b> after connecting Drive. Leave ReviewHunter open in the background.</p>
+                        <strong class="phone-code" x-text="connectCode"></strong>
+                        <a class="primary login" :href="connectLink" referrerpolicy="no-referrer">Open web app <icon name="arrow-up-right"></icon></a>
+                      </div>
+                    </section>
                     <h3>Pair with your computer</h3>
                     <ol>
                       <li>In ReviewHunter on desktop, open <b>Settings → Google Drive &amp; Backup</b> and connect Google Drive API.</li>
@@ -148,7 +158,7 @@
                       <summary>Other connection options</summary>
                       <p>If a sync app stores a local copy, choose your private ReviewHunter Web folder and grant read and write access.</p>
                       <button class="secondary login" :disabled="syncing" @click="connectDrive(true)"><icon name="folder-open"></icon>Open synced folder</button>
-                      <p>For manual Google sign-in with a web client ID, <a href="https://andrianarivelo.com/ReviewHunter/#drive">open the web app in your browser</a>. That session stays in the browser.</p>
+
                     </details>
                   </div>
                 </template>
@@ -168,7 +178,7 @@
           <p>Save your references, notes and extracted text as JSON. Keep separate copies of PDFs. Clearing app data or uninstalling deletes local papers.</p>
           <button class="secondary" :disabled="!personal.length" @click="exportLibrary">Export JSON (<span x-text="personal.length"></span>)</button>
           <h3>About ReviewHunter</h3>
-          <p>Insights run on this device. DOI searches send identifiers to Crossref. Optional desktop sync exchanges papers and edits through Drive.</p>
+          <p>Insights run on this device. DOI searches send identifiers to Crossref. Optional sync exchanges papers and edits through Drive.</p>
           <p>Sample papers come from <a href="https://openalex.org/">OpenAlex</a>. Abstracts are from articles listed as <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. See each DOI for attribution and original licensing.</p>
           <a href="https://github.com/Andrianarivelo/ReviewHunter">Project &amp; desktop app ↗</a>
         </div></template>

@@ -1,5 +1,6 @@
 // Drive transport for snapshots and immutable web edits. Folder handles, access tokens and file IDs stay in memory.
 // The one stored credential is the pairing issued by the desktop app (see readPairing), kept by sync.js.
+import {phoneIntent} from './phone.js';
 export const manifest = 'ReviewHunter-web-v1.json.gz';
 const tokenUrl = 'https://oauth2.googleapis.com/token';
 const google = 'https://www.googleapis.com/drive/v3/files';
@@ -41,7 +42,7 @@ export function validate(data) {
   });
 }
 
-export async function decode(stream) {
+export async function decode(stream, portable=false) {
   if (typeof DecompressionStream==='undefined') throw new Error('Update your browser to open a compressed library.');
   const reader = stream.pipeThrough(new DecompressionStream('gzip')).getReader();
   const parts = [];
@@ -55,6 +56,14 @@ export async function decode(stream) {
       parts.push(value);
     }
     const data=JSON.parse(await new Blob(parts).text());
+    if (portable && data.mobile===1 && /^[a-f0-9]{64}$/.test(data.mobileKey)) {
+      const links={};
+      for (const [file,id] of Object.entries(data.links||{})) {
+        if (!pdfName.test(file) || typeof id!=='string' || !safeId.test(id)) throw invalid();
+        links[file]='https://drive.google.com/file/d/'+id+'/view';
+      }
+      return {papers:validate({...data,sync:true}),sync:{mobileKey:data.mobileKey,pdfs:true,text:true},links};
+    }
     const sync=data.sync;
     if (!sync || !/^[a-f0-9]{64}$/.test(sync.key) || !/^ReviewHunter Inbox [a-f0-9]{12}$/.test(sync.inbox)
         || !['folder','api'].includes(sync.mode) || !sync.receipts || typeof sync.receipts!=='object') throw invalid();
@@ -93,14 +102,14 @@ async function grant(pair, request) {
   if (['invalid_grant','invalid_client','unauthorized_client'].includes(data.error)) throw new Unpaired(pairAgain);
   if (!response.ok || typeof data.access_token!=='string' || !(Number(data.expires_in)>0))
     throw new Error('Google could not renew access. Try again shortly.');
-  return {token:data.access_token, expires:Date.now()+Number(data.expires_in)*1000};
+  return {token:data.access_token, limited:data.scope==='https://www.googleapis.com/auth/drive.file', expires:Date.now()+Number(data.expires_in)*1000};
 }
 
 // A session that follows the desktop app: no client ID, no sign-in window, no expiry.
 export async function paired(pair, request=fetch) {
   const renew = () => grant(pair, request);
   const first = await renew();
-  return driveSource(first.token, first.expires, request, {renew, pinned:pair.folder});
+  return driveSource(first.token, first.expires, request, {renew, pinned:pair.folder, limited:first.limited});
 }
 
 let script;
@@ -129,7 +138,7 @@ export async function authorize(id, mode) {
           reject(new Error('Drive permission was not granted. Check the client, origin and test user.'));
           return;
         }
-        resolve(driveSource(r.access_token, Date.now()+Number(r.expires_in)*1000));
+        resolve(driveSource(r.access_token, Date.now()+Number(r.expires_in)*1000,fetch,{limited:r.scope==='https://www.googleapis.com/auth/drive.file'}));
       },
       error_callback:()=>reject(new Error('Sign-in closed or blocked. Allow pop-ups and try again.')),
     });
@@ -139,7 +148,7 @@ export async function authorize(id, mode) {
 
 // renew: optional async () => ({token, expires}) used by paired sessions instead of expiring.
 // pinned: optional id of the one web folder to read, so no search or choice is needed.
-export function driveSource(token, expires, request=fetch, {renew=null, pinned=''}={}) {
+export function driveSource(token, expires, request=fetch, {renew=null, pinned='',limited=false}={}) {
   const controller = new AbortController();
   let renewal = null;
   if (pinned && !safeId.test(pinned)) throw invalid();
@@ -151,7 +160,7 @@ export function driveSource(token, expires, request=fetch, {renew=null, pinned='
       renewal ??= renew().finally(()=>{ renewal=null; });
       const next = await renewal;
       ended();
-      ({token,expires} = next);
+      ({token,expires,limited} = next);
     }
     if (Date.now()>=expires) throw new AccessLost('Session expired. Sign in again.');
     return token;
@@ -232,8 +241,40 @@ export function driveSource(token, expires, request=fetch, {renew=null, pinned='
     return (await result.json()).id;
   }
   return {
+    async toPhone(key,code,folder) {
+      const current=await bearer();
+      if (!limited || !safeId.test(folder) || (pinned && pinned!==folder))
+        throw Error('Use Google Drive API sign-in with only the ReviewHunter file permission.');
+      return phoneIntent(key,code,current,expires,folder);
+    },
+    // Limit discovery to the active private folder and key namespace. The journal
+    // verifies each body cryptographically before it can affect the view.
+    async changes(folder,tag) {
+      if (!safeId.test(folder) || (pinned && folder!==pinned) || !/^[a-f0-9]{24}$/.test(tag)) throw invalid();
+      const prefix='rh-mobile-'+tag+'-';
+      const q=`name contains '${prefix}' and '${folder}' in parents and 'me' in owners and trashed=false`;
+      const files=[];
+      let pageToken='';
+      do {
+        const res=await get('',{q,spaces:'drive',pageSize:'100',...(pageToken?{pageToken}:{}),
+          fields:'nextPageToken,incompleteSearch,files(id,name,parents,ownedByMe,shared,size)'});
+        const list=await res.json();
+        if (list.incompleteSearch) throw Error('Drive returned an incomplete list. Check again.');
+        for (const f of list.files||[]) {
+          if (!f.name?.startsWith(prefix)) continue;
+          const match=/^([a-f0-9]{32})-[a-f0-9]{32}\.json$/.exec(f.name.slice(prefix.length));
+          if (!match) continue;
+          if (!f.id || !safeId.test(f.id) || !f.ownedByMe || f.shared!==false || f.parents?.[0]!==folder ||
+              !(Number(f.size)>0 && Number(f.size)<=32*1024*1024)) throw Error('Check the ownership, sharing and size of your mobile changes.');
+          files.push({id:match[1],read:async()=>(await get('/'+f.id,{alt:'media'})).text()});
+        }
+        pageToken=list.nextPageToken||'';
+      } while (pageToken);
+      return files;
+    },
     async write(folder,sync,name,body) {
-      if (!safeId.test(folder) || !/^rh-edit-[a-f0-9]{32}\.json$/.test(name)) throw invalid();
+      const mobile=sync.mode==='api' && /^rh-mobile-[a-f0-9]{24}-[a-f0-9]{32}-[a-f0-9]{32}\.json$/.test(name);
+      if (!safeId.test(folder) || (pinned && folder!==pinned) || (!mobile && !/^rh-edit-[a-f0-9]{32}\.json$/.test(name))) throw invalid();
       const parent=sync.mode==='api'?folder:await inbox(sync.inbox);
       const check=await (await get('/'+parent,{fields:'ownedByMe,shared,trashed'})).json();
       if (!check.ownedByMe || check.shared!==false || check.trashed) throw new AccessLost('The Drive folder must be private.');

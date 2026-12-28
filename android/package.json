@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "npm --prefix ../pages run build && node web/build.mjs",
-    "test": "node tests/mobile.mjs"
+    "test": "node tests/mobile.mjs && node tests/direct.mjs"
   },
   "dependencies": {
     "jsqr": "1.4.0"

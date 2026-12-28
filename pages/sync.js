@@ -1,5 +1,7 @@
+import {journal,peerKey} from './peers.js';
+import {openPortable,publish,pull} from './portable.js';
 import {addition,change,preview,sign} from './edits.js';
-import {AccessLost, LibraryUnavailable, Unpaired, authorize, folderSource, paired, readPairing, validClient} from './drive.js';
+import {AccessLost, LibraryUnavailable, Unpaired, authorize, driveSource, folderSource, paired, readPairing, validClient} from './drive.js';
 
 const localKey = 'reviewhunter-google';
 // The pairing code issued by the desktop app: the only credential this site ever stores.
@@ -34,6 +36,14 @@ function loadPairing() {
 }
 
 export function syncControls(platform = null) {
+  let phoneKey='', returnTimer;
+  function takePhone() {
+    const match=/^#phone=([\w-]{87})$/.exec(location.hash);
+    if (!match) return false;
+    history.replaceState(null,'',location.pathname+location.search);
+    phoneKey=match[1];
+    return true;
+  }
   let source, expiryTimer, refreshTimer, generation=0, version='', folder='';
   const errorMessage = error => platform && error instanceof Unpaired
     ? 'Pairing expired. Reconnect Google Drive API on desktop and choose “Pair a phone” again.'
@@ -41,12 +51,18 @@ export function syncControls(platform = null) {
   let {pair, arrived, broken} = platform ? {pair:readPairing(platform.loadPairing())} : loadPairing();
   // The user left the desktop library on this page: do not reopen it uninvited until asked.
   let paused = false;
-  let saved, sync, desktop=[], queued=new Map();
+  let saved, sync, desktop=[], queued=new Map(), book;
+  const preference=id=>'reviewhunter-direct:'+id;
+  function wantsDirect(id) {
+    try { return localStorage.getItem(preference(id))==='1'; } catch { return false; }
+  }
   function track() {
     try { localStorage.setItem(sync.inbox,JSON.stringify([...queued.keys()])); } catch {}
   }
   try { saved = JSON.parse(localStorage.getItem(localKey)); } catch {}
   return {
+    phoneRequested:!platform && takePhone(),phoneLink:'',phoneError:'',phoneUntil:'',
+    portable:false,direct:false,canDirect:false,changeCount:0,conflicts:[],pdfLinks:{},transferStatus:'',
     sending:false, pendingEdits:0, syncConflict:false, mirror:false, remote:[], syncing:false, driveError:'', driveChecked:'', driveUpdated:'', driveLabel:'',
     driveSession:'', driveAccount:'', driveSearched:'', pdfsPending:false, waitingFolder:'', latestPdf:'',
     driveClient:saved?.client || configID, driveMode:saved?.mode==='folder'?'folder':'api',
@@ -56,6 +72,8 @@ export function syncControls(platform = null) {
     driveReady() { return validClient(this.driveClient.trim()); },
     driveStatus() {
       if (this.driveError) return 'Check Drive';
+      if (this.portable) return 'File sync';
+      if (this.direct && !this.syncing) return 'Web + Android';
       if (this.syncing) return this.driveSession ? 'Checking…' : 'Connecting…';
       if (this.mirror) return this.pendingEdits ? 'Edits pending' : this.pdfsPending ? 'PDFs pending' : 'Library connected';
       if (this.driveChoices.length) return 'Choose library';
@@ -84,6 +102,11 @@ export function syncControls(platform = null) {
       window.addEventListener('pageshow',event=>{ if (event.persisted) this.followDesktop(); });
       // A pairing link pasted into a tab that is already open: take it and follow the new pairing.
       if (!platform) window.addEventListener('hashchange',()=>{
+        if (takePhone()) {
+          this.phoneRequested=true; this.phoneLink=this.phoneError='';
+          if (!this.modal || this.modal==='drive') this.show('drive');
+          return;
+        }
         if (!location.hash.startsWith('#pair=')) return;
         const next = loadPairing();
         if (source) this.disconnected();
@@ -135,23 +158,42 @@ export function syncControls(platform = null) {
       this.forgetPairing();
       this.disconnected();
     },
-    async connectDrive(local=false, pairing=null) {
+    async sendToPhone(code) {
+      if (platform || !phoneKey || !this.direct || this.portable || this.syncing || this.sending) return;
+      const run=generation;
+      this.phoneLink=this.phoneError='';
+      this.sending=true;
+      try {
+        const link=await source.toPhone(phoneKey,code,folder);
+        if (run!==generation) return;
+        this.phoneLink=link;
+        clearTimeout(returnTimer);
+        returnTimer=setTimeout(()=>{ this.phoneLink=''; },120000);
+      } catch(e) { if (run===generation) this.phoneError=e.message; }
+      finally { if (run===generation) this.sending=false; }
+    },
+    cancelPhone() {
+      this.phoneRequested=false; this.phoneLink=phoneKey=this.phoneError='';
+    },
+    async connectDrive(local=false, pairing=null, temporary=null) {
       if (this.syncing || this.mirror) return;
       this.closeSource();
       this.driveError=''; this.syncing=true;
       const run = generation;
       try {
         const client = this.driveClient.trim();
-        const session = pairing ? await paired(pairing) : local ? await (platform ? platform.folderSource() : folderSource()) : await authorize(client,this.driveMode);
+        const session = temporary && platform ? driveSource(temporary.token,temporary.expires,fetch,{pinned:temporary.folder}) :
+          pairing ? await paired(pairing) : local ? await (platform ? platform.folderSource() : folderSource()) : await authorize(client,this.driveMode);
         if (run!==generation) { session.close(); return; }
         source = session;
-        this.driveSession=pairing?'paired':local?'local':'google';
+        this.driveSession=temporary?'phone':pairing?'paired':local?'local':'google';
+        if (temporary) this.phoneUntil=time(temporary.expires);
         // While the library is not there yet, look for it every 15 seconds.
         refreshTimer=setInterval(()=>{
           if (!document.hidden && navigator.onLine && this.driveVisible() && !this.driveChoices.length) this.refreshDrive();
         },15000);
         if (!local) {
-          if (!pairing) try { localStorage.setItem(localKey,JSON.stringify({client,mode:this.driveMode})); } catch {}
+          if (!pairing && !temporary) try { localStorage.setItem(localKey,JSON.stringify({client,mode:this.driveMode})); } catch {}
           session.account().then(name=>{ if (run===generation) this.driveAccount=name; }).catch(()=>{});
           // A paired session renews its own access. A manual sign-in ends with its token.
           if (!session.renews) expiryTimer = setTimeout(()=>this.disconnected('Session expired. Sign in again.'),session.expires-Date.now());
@@ -165,11 +207,93 @@ export function syncControls(platform = null) {
       } finally { if (run===generation) this.syncing=false; }
       return this.refreshDrive();
     },
+    async openSnapshot(file) {
+      if (!file || this.syncing || source) return;
+      this.closeSource();
+      this.driveError=''; this.syncing=true;
+      const run=generation;
+      try {
+        const session=await openPortable(file);
+        await pull(session,'',session.book);
+        if (run!==generation) return;
+        source=session; book=session.book; sync=session.sync; desktop=session.papers;
+        this.pdfLinks=session.links; this.portable=this.direct=true;
+        this.driveSession='file'; this.driveLabel=file.name; this.driveUpdated=time(file.lastModified||Date.now());
+        this.driveChecked=time(Date.now());
+        this.renderChanges();
+        this.hide();
+        this.toast('File opened · '+this.paperCount(this.remote.length));
+      } catch {
+        if (run===generation) this.driveError='Could not open this copy. Select a ReviewHunter .json.gz library and allow site storage.';
+      } finally { if (run===generation) this.syncing=false; }
+    },
+    renderChanges() {
+      const base=preview(desktop,queued.values());
+      const view=book ? book.render(base) : {papers:base,conflicts:[]};
+      this.conflicts=view.conflicts;
+      this.changeCount=book?.items.size||0;
+      this.applyMirror(view.papers);
+    },
+    async toggleDirect() {
+      if (!this.canDirect || this.syncing || this.sending || !sync) return;
+      const run=generation;
+      this.syncing=true;
+      try {
+        const next=book?null:await journal(await peerKey(sync.key));
+        if (next) await pull(source,folder,next);
+        if (run!==generation) return;
+        book=next;
+        this.phoneLink='';
+        this.direct=!!book;
+        try { localStorage.setItem(preference(sync.inbox),book?'1':'0'); } catch {}
+        this.driveError=this.transferStatus='';
+        this.renderChanges();
+      } catch(e) { if (run===generation) this.driveError=e.message; }
+      finally { if (run===generation) this.syncing=false; }
+    },
+    saveChanges() {
+      if (!book || !book.items.size) return;
+      const blob=new Blob([book.export()],{type:'application/json'});
+      const name='ReviewHunter-changes-'+Date.now()+'.json';
+      if (window.reviewSaveFile) return window.reviewSaveFile(blob,name);
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob); a.download=name; a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    },
+    async mergeChanges(file) {
+      if (!book || !file || this.sending || this.syncing) return;
+      const run=generation;
+      this.sending=true; this.transferStatus='';
+      try {
+        if (file.size>128*1024*1024) throw Error('This file exceeds 128 MiB.');
+        const text=await file.text();
+        if (run!==generation) return;
+        const incoming=await book.readFile(text);
+        if (run!==generation) return;
+        await publish(source,folder,sync,book,incoming);
+        if (run!==generation) return;
+        this.transferStatus=incoming.length?'Merged '+incoming.length+' change set'+(incoming.length===1?'':'s')+'.':'Already up to date.';
+        this.driveError='';
+      } catch(e) { if (run===generation) this.transferStatus=e.message; }
+      finally {
+        if (run===generation) {
+          this.sending=false;
+          this.renderChanges();
+        }
+      }
+    },
     async refreshDrive(choice='') {
       if (!source || this.syncing || this.sending) return;
       const run = generation;
       this.syncing=true;
       try {
+        if (this.portable) {
+          const count=await pull(source,folder,book);
+          if (run!==generation) return;
+          if (count) this.renderChanges();
+          this.driveError='';
+          return;
+        }
         const choices = await source.libraries();
         if (run!==generation || !this.driveVisible()) return;
         this.driveSearched=time(Date.now());
@@ -187,7 +311,14 @@ export function syncControls(platform = null) {
           const copy = await item.read();
           if (run!==generation || this.sending || !this.driveVisible()) return;
           const initial = !this.mirror;
+          const available=!!source.changes && copy.sync.mode==='api';
+          const direct=available && (initial?(this.driveSession==='phone' || wantsDirect(copy.sync.inbox)):this.direct);
+          const next=direct ? (book && sync?.key===copy.sync.key ? book : await journal(await peerKey(copy.sync.key))) : null;
+          if (next) await pull(source,item.key,next);
+          if (run!==generation || this.sending || !this.driveVisible()) return;
           sync=copy.sync; desktop=copy.papers;
+          this.canDirect=available;
+          this.direct=!!next; book=next;
           this.pdfsPending=!!sync.pdfsPending;
           try {
             for (const id of JSON.parse(localStorage.getItem(sync.inbox)||'[]'))
@@ -202,18 +333,23 @@ export function syncControls(platform = null) {
           }
           track();
           this.pendingEdits=queued.size;
-          this.applyMirror(preview(desktop,queued.values()));
+          this.renderChanges();
           folder=item.key; version=item.version;
           this.driveLabel=item.label; this.driveUpdated=time(item.modified);
           this.driveChoices=[];
           if (initial) {
-            this.hide();
+            if (this.phoneRequested) this.show('drive');
+            else this.hide();
             clearInterval(refreshTimer);
             refreshTimer=setInterval(()=>{
               if (!document.hidden && navigator.onLine) this.refreshDrive();
             },60000);
-            this.toast('Desktop connected · '+this.paperCount(this.remote.length));
+            this.toast((book?'Web + Android · ':'Desktop connected · ')+this.paperCount(this.remote.length));
           }
+        } else if (book) {
+          const count=await pull(source,folder,book);
+          if (run!==generation) return;
+          if (count) this.renderChanges();
         }
         this.driveError=''; this.driveChecked=time(Date.now());
       } catch (e) {
@@ -237,6 +373,17 @@ export function syncControls(platform = null) {
       try {
         const changes=entries?await Promise.all(entries.map(p=>addition(p,sync))):[change(paper,next)];
         if (changes[0].action==='edit' && !Object.keys(changes[0].values).length) return;
+        if (run!==generation) throw Error('Session ended. Reconnect and try again.');
+        if (book) {
+          const batch=await book.prepare(changes,paper);
+          if (run!==generation) throw Error('Session ended. Reconnect and try again.');
+          await publish(source,folder,sync,book,[batch]);
+          if (run!==generation) return;
+          this.renderChanges();
+          this.transferStatus='';
+          this.toast(this.portable?'Saved here · Export changes to share':'Saved to Drive · Web + Android');
+          return;
+        }
         const batch=await sign(sync,changes);
         if (run!==generation) throw new Error('Session ended. Reconnect and try again.');
         await source.write(folder,sync,batch.name,batch.body);
@@ -245,7 +392,7 @@ export function syncControls(platform = null) {
         queued.set(batch.id,{entries,changes:changes.map(({pdf,text,...op})=>op)});
         track();
         this.pendingEdits=queued.size;
-        this.applyMirror(preview(desktop,queued.values()));
+        this.renderChanges();
         this.toast('Sent to Drive · Waiting for desktop');
       } finally { if (run===generation) this.sending=false; }
     },
@@ -287,14 +434,17 @@ export function syncControls(platform = null) {
       this.current=null;
       this.sidebar();
       // While the app is still starting, init() opens the requested view once it is visible.
-      if (!platform && this.items.length && this.ready) this.openInsight('overview');
+      if (!platform && !this.direct && this.items.length && this.ready) this.openInsight('overview');
     },
     closeSource() {
       generation++;
+      clearTimeout(returnTimer); this.phoneUntil=this.phoneLink=this.phoneError='';
       clearInterval(refreshTimer); clearTimeout(expiryTimer);
       source?.close(); source=null; folder=''; version='';
       this.driveSession=''; this.driveAccount=''; this.driveSearched=''; this.pdfsPending=false; this.waitingFolder=''; this.latestPdf='';
       this.syncing=false; this.driveWaiting=false; this.driveChoices=[];
+      book=null; this.canDirect=this.direct=this.portable=false;
+      this.changeCount=0; this.conflicts=[]; this.pdfLinks={}; this.transferStatus='';
       sync=null; desktop=[]; queued.clear(); this.pendingEdits=0; this.syncConflict=false; this.sending=false;
     },
     disconnected(error='') {
@@ -306,7 +456,7 @@ export function syncControls(platform = null) {
         if (this.modal) this.hide();
         this.resetLibrary();
         if (error) this.show('drive');
-        else this.toast('Desktop disconnected');
+        else this.toast('Library closed');
       }
     },
     async drivePDF(name) {

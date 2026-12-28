@@ -10,6 +10,16 @@
 - IndexedDB storage belongs to this browser profile and site origin. Other scripts served from that origin can access it, and a desktop pairing if this browser holds one. Clearing site data, private browsing or storage eviction can remove it. Desktop sync is optional and opens a separate library.
 - The service worker caches only the built app and public sample. Let the first online visit finish caching before going offline. After a deployment an open tab reloads once by itself to use the new version (it waits while a dialog is open).
 
+## Web and Android
+
+You can work from a private Drive snapshot while the computer is off. Open [Library sync](https://andrianarivelo.com/ReviewHunter/#drive) and follow the [phone setup guide](../android/README.md#sync-without-a-computer).
+
+- **Open library file** reads a compressed snapshot in memory. Reopen the same file to recover edits from encrypted local storage. **Export changes** and **Merge changes** exchange a separate encrypted JSON file. Keep the base file private and retain it with your backups. The original snapshot contains the desktop signing key. An optional phone copy contains a separate derived key and private PDF file IDs.
+- **Use Web + Android sync** works with the Google Drive API library. Turn it on separately in both connected apps. A browser can grant the Android app a temporary session after you verify six digits. Only a Google token scoped to `drive.file` can be handed off. The phone generates a non-exportable temporary private key. The browser receives the public key in a fragment, checks the code and sends the session encrypted in a package-specific Android intent. The token stays in memory. No refresh token or OAuth client secret goes to Android through this flow.
+- Changes are AES-GCM encrypted with a separate key derived from the snapshot key. Anyone with the base file and changes can read them. In automatic mode each batch is a new `rh-mobile-*.json` file in the existing private folder. Keep these files. Each app reads missing batches independently of desktop updates. Network access is required for automatic mode. Each session loads the history, which can take longer for libraries with many new PDFs.
+- Updates include additions, stars, notes, metadata, collections and removals. The apps merge independent fields and display skipped conflicts for manual review. Imports ignore previously seen change IDs. Each batch supports up to 100 papers and 16 MiB per PDF, subject to a 32 MiB encrypted record limit. Manual imports accept up to 128 MiB.
+- These edits remain separate from desktop. Switching back to desktop sync changes the view and destination for future edits. It leaves Web + Android edits intact. To transfer manual edits to automatic sync, merge the changes file while connected in Web + Android mode. Both copies must use the same underlying library key.
+
 ## Desktop sync
 
 **Use one desktop as the library owner.** It sends a private copy to Google Drive, receives edits from other devices and checks for changes every two minutes while running. The web app checks once a minute while visible and when you return to it. Google Drive may take longer to transfer files. You can read the last synced copy while the desktop is off. New web edits wait in Drive until the desktop runs again.

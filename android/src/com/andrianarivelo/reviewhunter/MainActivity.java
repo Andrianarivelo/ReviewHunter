@@ -60,6 +60,9 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(false);
         device = new Device(this);
         device.receiveShare(getIntent());
+        if (Intent.ACTION_VIEW.equals(getIntent().getAction())) {
+            message("The connection request ended. Open Drive and connect through the web app again.");
+        }
         web.addJavascriptInterface(device, "ReviewDevice");
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -131,6 +134,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        Uri uri = intent.getData();
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && uri != null
+                && "reviewhunter".equals(uri.getScheme()) && "web".equals(uri.getHost())) {
+            String data = uri.getLastPathSegment();
+            if (data != null && data.matches("[A-Za-z0-9._-]{100,8400}")) {
+                web.evaluateJavascript("window.reviewSession && window.reviewSession("
+                        + org.json.JSONObject.quote(data) + ")", null);
+            }
+            return;
+        }
         device.receiveShare(intent);
         web.evaluateJavascript("window.reviewShare && window.reviewShare()", null);
     }

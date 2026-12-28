@@ -158,3 +158,15 @@ form input,form textarea { width:100%; font-weight:400; }
 @media(max-width:600px){.sync-status{padding:2px 12px}.sync-status>div{grid-template-columns:minmax(0,1fr) auto;gap:6px;font-size:13px}.sync-status svg{display:none}.sync-status span{font-size:11px;padding:5px 7px}.sync-panel .sync-status small{font-size:11px}.top .drive-button{position:relative}.drive-button.connected:before,.drive-button.stale:before{position:absolute;top:7px;right:4px;box-shadow:0 0 0 2px var(--paper)}}
 dialog h2:focus {outline:none}
 .queue-notice {display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;padding:7px 12px;color:var(--brand);background:var(--hover);font-weight:600}
+.sync-panel {overflow-wrap:anywhere}
+.peer-card {background:var(--hover);padding:16px;border-radius:14px;margin:12px 0 20px}
+.peer-card h3 {display:flex;align-items:center;gap:8px;font-size:16px;color:var(--brand);margin:0 0 6px}
+.peer-card p {margin:5px 0}
+.peer-card .secondary {background:var(--paper)}
+.peer-actions {display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.peer-actions button {flex:1;padding:8px 10px;line-height:1.2;min-height:44px}
+.peer-card [hidden] {display:none!important}
+.peer-card small[role=status] {color:var(--brand);font-weight:550}
+.sync-panel a.login {text-decoration:none}
+.browser-login {padding-bottom:18px;border-bottom:1px solid var(--border);margin-bottom:20px}
+.phone-code {display:block;text-align:center;font-size:26px;letter-spacing:5px;font-variant-numeric:tabular-nums;color:var(--brand)}

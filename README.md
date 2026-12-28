@@ -11,12 +11,11 @@ collect papers and books, find legal PDFs, organise them in nested collections a
 PDFs, write notes, and cite in Word or LaTeX with 10,000+ citation styles. Everything runs on your computer
 (SQLite + your files); Google Drive is optional for storage, sync and backups.
 
-### [Get ReviewHunter for Android](https://github.com/Andrianarivelo/ReviewHunter/releases/download/android-v1.0.0/ReviewHunter.apk)
+### [Get ReviewHunter for Android](https://github.com/Andrianarivelo/ReviewHunter/releases/download/android-v1.1.0/ReviewHunter.apk)
 
 Keep a library on your phone, read PDFs, take notes and explore all 15 Insights views offline.
-To work with your desktop library, open **Settings → Google Drive & Backup → Web library → Pair a phone**
-on your computer. In the Android app, tap **Drive → Scan QR code**. Use the same Google Drive API
-connection as the web app. [Android setup, screenshots and signing details](android/README.md).
+To sync without your computer, use **Drive → Open library file** for manual exchange or **Drive → Connect through web app** for automatic Google Drive sync. Both work with an existing ReviewHunter Web snapshot.
+[Phone-only setup](android/README.md#sync-without-a-computer) · [Desktop pairing and signing details](android/README.md).
 
 ### [Open ReviewHunter in your browser](https://andrianarivelo.com/ReviewHunter/)
 

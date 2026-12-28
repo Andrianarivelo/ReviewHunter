@@ -54,7 +54,7 @@ window.reviewApp = (platform = null) => ({
   selectedCollectionId:null, query:'', order:'newest', shown:40, current:null, form:blank(), tab:'file', identifier:'',
   revision:0, localError:'', fileCollection:'',
   get items() { return this.mirror ? this.remote : this.demo ? this.samples : this.personal; },
-  get libraryName() { return this.mirror ? 'Desktop library' : this.demo ? 'Sample library' : 'My library'; },
+  get libraryName() { return this.mirror ? (this.portable?'File library':this.direct?'Drive library':'Desktop library') : this.demo ? 'Sample library' : 'My library'; },
   get pageName() {
     if (this.virtual==='graph') return this.insightTitle();
     if (this.virtual==='collection') return this.collections.find(c=>c.id===this.selectedCollectionId)?.name;
@@ -101,14 +101,14 @@ window.reviewApp = (platform = null) => ({
     await Promise.race([this.initSync(), new Promise(done=>setTimeout(done,PAIRED_BOOT_MS))]);
     this.ready = true;
     // A pairing link that could not open the library yet shows why. "#drive" opens the panel.
-    if ((this.pairArrived && !this.mirror) || location.hash==='#drive') this.show('drive');
+    if (this.phoneRequested || (this.pairArrived && !this.mirror) || location.hash==='#drive') this.show('drive');
     // Public links identify a view only. Library IDs and search terms stay local.
     const linkedView=()=>this.insightKinds.find(v=>location.hash==='#insights/'+v.id)?.id;
     window.addEventListener('hashchange',()=>{
       if (linkedView()) this.openInsight(linkedView());
       else if (location.hash==='#drive') this.show('drive');
     });
-    if (platform) this.navigate('all');
+    if (platform || (this.direct && !linkedView())) this.navigate('all');
     else await this.openInsight(linkedView()||'overview');
     this.$watch('insight.selected', value => {
       if (value) this.$nextTick(()=>this.$refs.rail.querySelector('button')?.focus());

@@ -1,5 +1,6 @@
 import '../../pages/app.js';
 import {platform} from './files.js';
+import {phoneRequest} from '../../pages/phone.js';
 import jsQR from 'jsqr';
 
 const base = window.reviewApp;
@@ -7,13 +8,38 @@ const pairingURL = 'https://andrianarivelo.com/ReviewHunter/pair.html#pair=';
 const reader = () => document.getElementById('reader');
 window.reviewApp = () => {
   const app = base(platform);
-  let stream, scanId=0, pdf, task, renderTask, docBlob, drawId=0;
+  let request,stream, scanId=0, pdf, task, renderTask, docBlob, drawId=0;
   const {init,hide} = app;
   return Object.assign(app, {
+    connectCode:'',connectLink:'',
+    async startBrowser() {
+      this.stopScan();
+      this.driveError='';
+      try {
+        request=await phoneRequest();
+        this.connectLink=request.link;
+        this.connectCode=request.code;
+      } catch { this.driveError='Update Android System WebView to connect securely.'; }
+    },
     scanning:false, pageNumber:0, pageTotal:0, zoom:1, pdfStatus:'',
     headings:{add:'Add papers',edit:'Edit paper',paper:'Paper details',remove:'Remove paper?',
-      about:'Library settings',drive:'Desktop sync',collections:'Collections',insights:'Insights',libraries:'Libraries'},
+      about:'Library settings',drive:'Library sync',collections:'Collections',insights:'Insights',libraries:'Libraries'},
     async init() {
+      window.reviewSession = async data => {
+        if (!request || this.driveSession || this.modal!=='drive' || this.syncing) return;
+        const pending=request;
+        try {
+          const session=await pending.accept(data);
+          if (request!==pending || this.modal!=='drive' || this.driveSession) return;
+          request=null; this.connectLink=this.connectCode='';
+          await this.connectDrive(false,null,session);
+        } catch(e) {
+          if (request===pending) {
+            request=null; this.connectLink=this.connectCode='';
+            this.driveError=e.message;
+          }
+        }
+      };
       window.reviewBack = () => {
         if (reader().open) this.closeReader();
         else if (this.scanning) this.stopScan();
@@ -42,6 +68,7 @@ window.reviewApp = () => {
     hide() {
       if (reader()?.open) this.closeReader();
       this.stopScan();
+      request=null; this.connectLink=this.connectCode='';
       hide.call(this);
     },
     shortAuthors(p) {
