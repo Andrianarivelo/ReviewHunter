@@ -84,8 +84,29 @@ try {
   for (const width of [320,390,800]) {
     await page.setViewportSize({width,height:844});
     assert.ok(await page.locator(".library-list").evaluate(el=>el.clientWidth===el.scrollWidth),String(width));
+    // The artwork deliberately bleeds beyond the hero. All controls must fit.
+    assert.ok(await page.locator('.shelf').evaluate(el=>{
+      const shelf=el.getBoundingClientRect();
+      return [...el.querySelectorAll('button')].every(button=>{
+        const rect=button.getBoundingClientRect();
+        return rect.top>=shelf.top && rect.bottom<=shelf.bottom && rect.right<=shelf.right;
+      });
+    }),'Library header clipped at '+width);
   }
   await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
+  await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
+  assert.equal(await page.locator('.twinkle').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+  await click('Switch to light mode');
+  await page.reload();
+  await page.locator('article').first().waitFor();
+  assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),false);
+  await click('Library settings'); await click('System');
+  await page.waitForFunction(()=>document.documentElement.classList.contains('dark'));
+  await page.emulateMedia({colorScheme:'light',reducedMotion:'no-preference'});
+  await page.waitForFunction(()=>!document.documentElement.classList.contains('dark'));
+  await close();
+  console.log('Passed automatic and manual themes, restart and reduced motion');
   await page.evaluate(()=>{window.shared='10.1000/test';window.reviewShare();});
   assert.equal(await page.locator('input[placeholder^="10."]').inputValue(),'10.1000/test');
   await close();
@@ -132,6 +153,7 @@ try {
   assert.equal(await page.locator('article .row').count(),1);
   await click('Library settings');
   await page.getByText('Dark mode').click();
+  assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),true);
   await page.getByRole('button',{name:/Export JSON/}).click();
   await page.waitForFunction(()=>window.file?.done && window.file.name.endsWith('.json'));
   assert.equal(await page.evaluate(()=>JSON.parse(window.file.bytes)[0].note),'A private note');
@@ -163,8 +185,10 @@ try {
   await page.getByText('Desktop paper',{exact:true}).waitFor();
   await page.reload();
   await page.getByText('Desktop paper',{exact:true}).click();
+  assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),true);
   assert.equal(grants,2);
-  assert.equal(await page.evaluate(()=>location.hash+JSON.stringify(localStorage)),JSON.stringify({[fixture.inbox]:'[]'}));
+  assert.equal(await page.evaluate(()=>location.hash),'');
+  assert.deepEqual(await page.evaluate(()=>({...localStorage})),{[fixture.inbox]:'[]','reviewhunter-appearance':'dark'});
   await page.locator('button:visible',{hasText:'Open PDF'}).click();
   await page.getByText('1 / 2',{exact:true}).waitFor();
   await click('Close PDF');

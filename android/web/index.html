@@ -22,7 +22,12 @@
       <button class="wordmark" @click="show('libraries')">
         <img src="./logo.svg" alt="" width="29">ReviewHunter<icon name="chevron-down"></icon>
       </button>
-      <button class="square" aria-label="Library settings" @click="show('about')"><icon name="settings-2"></icon></button>
+      <div class="top-tools">
+        <button class="square theme-switch" @click="theme" :aria-label="dark?'Switch to light mode':'Switch to dark mode'">
+          <span x-show="dark"><icon name="sun"></icon></span><span x-show="!dark"><icon name="moon"></icon></span>
+        </button>
+        <button class="square" aria-label="Library settings" @click="show('about')"><icon name="settings-2"></icon></button>
+      </div>
     </header>
     <p class="alert" role="alert" x-show="localError && !mirror" x-text="localError"></p>
     <button class="queue-notice" x-show="driveError || (mirror && (pendingEdits || syncConflict || conflicts.length))" @click="show('drive')">
@@ -33,10 +38,11 @@
       <template x-if="virtual!=='graph'">
         <section class="library-list">
           <div class="shelf" x-show="!query && virtual==='all'">
+            <!-- landscape -->
             <button class="library-title" @click="show('libraries')">
-              <small x-text="portable?'ON THIS DEVICE':mirror?'GOOGLE DRIVE':demo?'SAMPLE LIBRARY':'ON THIS DEVICE'"></small>
-              <h1 x-text="demo && !mirror?'Sleep & memory':libraryName"></h1>
-              <span x-text="paperCount(items.length)+'  ·  '+collections.length+(collections.length===1?' collection':' collections')"></span>
+              <small x-text="portable?(kept?'SAVED OFFLINE':'IMPORTED FILE'):mirror?'GOOGLE DRIVE':demo?'SAMPLE LIBRARY':'ON THIS DEVICE'"></small>
+              <h1 :class="{sample:demo && !mirror}" x-text="demo && !mirror?'Sleep & memory':libraryName"></h1>
+              <span x-text="totals(items.length,collections.length)"></span>
             </button>
             <button class="discover" @click="openInsight('overview')">Explore insights <icon name="arrow-up-right"></icon></button>
           </div>
@@ -44,12 +50,15 @@
             <button class="square" aria-label="All papers" @click="navigate('all')"><icon name="arrow-left"></icon></button>
             <h1 x-text="pageName"></h1>
           </div>
-          <label class="search"><icon name="search"></icon><input x-ref="search" type="search" aria-label="Search papers" placeholder="Search papers, authors, keywords" :value="query" @input="search($event.target.value)"></label>
+          <div class="search">
+            <icon name="search"></icon><input x-ref="search" type="search" aria-label="Search papers" placeholder="Search papers, authors, keywords" :value="query" @input="search($event.target.value)">
+            <button x-show="query" @click="search('');$refs.search.focus()" aria-label="Clear search"><icon name="x"></icon></button>
+          </div>
           <header class="sort">
             <div class="sections">
               <button @click="navigate('all')" :aria-pressed="virtual==='all'" x-text="query?'Results ('+filtered.length+')':virtual==='collection'?paperCount(filtered.length):'All papers'"></button>
               <button x-show="(!demo || mirror) && !query && virtual!=='collection'" @click="navigate('starred')" :aria-pressed="virtual==='starred'">Starred</button>
-              <button x-show="demo && !mirror && !query && virtual==='all'" @click="switchMode()">My library <icon name="arrow-right"></icon></button>
+              <button x-show="demo && !mirror && !query && virtual==='all'" @click="remembered?reopenFile():switchMode()">My library <icon name="arrow-right"></icon></button>
             </div>
             <label><icon name="arrow-down-wide-narrow"></icon>
               <select aria-label="Sort papers" x-model="order"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="title">Title A–Z</option></select>
@@ -66,7 +75,7 @@
             <article>
               <button class="row" @click="openItem(paper.id)">
                 <span class="source"><strong x-show="paper.year" x-text="paper.year"></strong><span x-text="paper.journal || (paper.doi?'DOI':'Reference')"></span></span>
-                <b x-text="paper.title"></b>
+                <b x-text="paperTitle(paper.title)"></b>
                 <span class="authors" x-text="shortAuthors(paper)"></span>
                 <span class="flags" x-show="paper.pdf || paper.pdfs?.length || paper.note || paper.waiting">
                   <span x-show="paper.pdf || paper.pdfs?.length"><icon name="file-text"></icon>PDF</span>
@@ -75,7 +84,7 @@
                 </span>
               </button>
               <button x-show="!demo || mirror" :disabled="paper.waiting || sending || syncing" class="square" aria-label="Star paper" :aria-pressed="!!paper.starred" @click="star(paper)"><icon name="star"></icon></button>
-              <button x-show="demo && !mirror" class="square" aria-label="Save to My library" @click="saveSample(paper)"><icon name="bookmark-plus"></icon></button>
+              <button x-show="demo && !mirror" class="square" :aria-label="'Save to '+localName" @click="saveSample(paper)"><icon name="bookmark-plus"></icon></button>
             </article>
           </template>
           <button x-show="filtered.length>shown" class="secondary more" @click="shown+=40">Show more</button>
@@ -87,7 +96,7 @@
       <button @click="show('collections')" :class="{active:virtual==='collection'}"><icon name="folders"></icon>Collections</button>
       <button @click="add" class="add" aria-label="Add papers"><icon name="plus"></icon></button>
       <button @click="show('insights')" :class="{active:virtual==='graph'}"><icon name="chart-no-axes-combined"></icon>Insights</button>
-      <button @click="show('drive')" :class="{online:mirror,warn:driveError}" :title="driveStatus()"><icon name="cloud"></icon>Drive</button>
+      <button @click="show('drive')" :class="{online:mirror && !portable,offline:portable,warn:driveError}" :title="driveStatus()"><icon name="cloud"></icon>Drive</button>
     </nav>
     <!-- evidence -->
     <dialog id="library-dialog" @cancel.prevent="hide" @click.self="hide" aria-labelledby="modal-heading" :data-panel="modal">
@@ -96,11 +105,28 @@
           <button class="square" aria-label="Close" @click="hide"><icon name="x"></icon></button>
         </div>
         <template x-if="modal==='libraries'">
-          <div class="choices">
-            <button @click="selectLibrary(false)"><icon name="library-big"></icon>My library<small x-text="paperCount(personal.length)"></small></button>
-            <button @click="show('drive')"><icon name="cloud"></icon>Drive &amp; files<small x-text="driveStatus()"></small></button>
-            <button @click="selectLibrary(true)"><icon name="book-open"></icon>Sample library<small>Sleep &amp; memory</small></button>
-            <p>My library stays on this phone. Open Drive to connect or exchange a library file with the web app.</p>
+          <div class="choices library-picker">
+            <button x-show="portable || remembered" class="library-option" :aria-pressed="portable" @click="portable?hide():reopenFile()">
+              <span class="library-symbol"><icon name="library-big"></icon></span>
+              <span>My library<small x-text="portable?totals(remote.length,collections.length):paperCount(remembered?.count||0)+' · Offline copy'"></small></span>
+              <span class="selected-mark" x-show="portable"><icon name="check"></icon></span>
+            </button>
+            <button x-show="mirror && !portable" class="library-option" :aria-pressed="mirror && !portable" @click="hide()">
+              <span class="library-symbol"><icon name="cloud"></icon></span>
+              <span><span x-text="libraryName"></span><small x-text="totals(remote.length,collections.length)"></small></span>
+              <span class="selected-mark"><icon name="check"></icon></span>
+            </button>
+            <button class="library-option" :aria-pressed="!mirror && !demo" @click="selectLibrary(false)">
+              <span class="library-symbol"><icon name="smartphone"></icon></span>
+              <span><span x-text="localName"></span><small x-text="personal.length?paperCount(personal.length)+' · Device only':'Start a separate collection'"></small></span>
+              <span class="selected-mark" x-show="!mirror && !demo"><icon name="check"></icon></span>
+            </button>
+            <button class="library-option" :aria-pressed="!mirror && demo" @click="selectLibrary(true)">
+              <span class="library-symbol"><icon name="book-open"></icon></span>
+              <span>Sample library<small>Sleep &amp; memory</small></span>
+              <span class="selected-mark" x-show="!mirror && demo"><icon name="check"></icon></span>
+            </button>
+            <button class="manage-link" @click="show('drive')"><icon name="arrow-left-right"></icon>Drive &amp; files<small x-text="portable?'Manual sync':driveStatus()"></small><icon name="chevron-right"></icon></button>
           </div>
         </template>
         <template x-if="modal==='collections'">
@@ -169,18 +195,19 @@
           </div>
         </template>
         <template x-if="modal==='about'"><div class="about">
+          <h3 class="setting-label">Appearance</h3>
+          <!-- appearance -->
           <div class="choices">
             <button @click="show('libraries')"><icon name="library-big"></icon>Switch library<small x-text="libraryName"></small></button>
-            <button @click="show('drive')"><icon name="cloud"></icon>Google Drive<small x-text="driveStatus()"></small></button>
-            <button @click="theme"><icon name="moon"></icon>Dark mode<small x-text="dark?'On':'Off'"></small></button>
+            <button @click="show('drive')"><icon name="cloud"></icon>Drive &amp; files<small x-text="portable?'Manual sync':driveStatus()"></small></button>
           </div>
-          <h3>Back up My library</h3>
-          <p>Save your references, notes and extracted text as JSON. Keep separate copies of PDFs. Clearing app data or uninstalling deletes local papers.</p>
-          <button class="secondary" :disabled="!personal.length" @click="exportLibrary">Export JSON (<span x-text="personal.length"></span>)</button>
+          <h3 x-text="'Back up '+exportName"></h3>
+          <p>Save references, notes and extracted text. Keep your original PDFs separately.</p>
+          <button class="secondary" :disabled="!exportCount" @click="exportLibrary"><icon name="download"></icon><span x-text="'Export JSON ('+exportCount.toLocaleString()+')'"></span></button>
           <h3>About ReviewHunter</h3>
           <p>Insights run on this device. DOI searches send identifiers to Crossref. Optional sync exchanges papers and edits through Drive.</p>
           <p>Sample papers come from <a href="https://openalex.org/">OpenAlex</a>. Abstracts are from articles listed as <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. See each DOI for attribution and original licensing.</p>
-          <a href="https://github.com/Andrianarivelo/ReviewHunter">Project &amp; desktop app ↗</a>
+          <a class="project" href="https://github.com/Andrianarivelo/ReviewHunter">Project &amp; desktop app <icon name="arrow-up-right"></icon></a>
         </div></template>
         <!-- papers -->
       </div>
@@ -192,9 +219,10 @@
         <button aria-label="Next page" class="square" :disabled="pageNumber>=pageTotal" @click="draw(pageNumber+1)"><icon name="chevron-right"></icon></button>
         <button aria-label="Zoom out" class="square" :disabled="zoom<=1" @click="draw(pageNumber,zoom-.5)"><icon name="minus"></icon></button>
         <button aria-label="Zoom in" class="square" :disabled="zoom>=3" @click="draw(pageNumber,zoom+.5)"><icon name="plus"></icon></button>
+        <button :aria-label="nightPaper?'Show original colors':'Dim PDF'" :aria-pressed="nightPaper" class="square" @click="nightPaper=!nightPaper"><icon name="contrast"></icon></button>
         <button aria-label="Save PDF" class="square" @click="saveDocument()"><icon name="download"></icon></button>
       </header>
-      <div class="canvas-wrap"><canvas x-ref="page"></canvas><p x-text="pdfStatus"></p></div>
+      <div class="canvas-wrap" :class="{dim:nightPaper}"><canvas x-ref="page"></canvas><p x-text="pdfStatus"></p></div>
     </dialog>
     <div role="status" x-show="message" class="toast" x-text="message"></div>
   </div>

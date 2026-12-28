@@ -32,8 +32,9 @@
         </button>
         <div class="mode-menu" x-show="modeMenu">
           <button @click="show('drive')"><icon name="cloud"></icon><span x-text="driveStatus()"></span></button>
-          <button @click="switchMode()"><span x-text="mirror?(driveSession==='paired'?'Browser library':'Disconnect'):demo?'My library':'Sample library'"></span><icon name="arrow-right"></icon></button>
-          <p x-text="portable?'File changes stay here until you export them.':mirror?(driveSession==='paired'?'Changes sync through Google Drive. This browser stays paired.':'Changes sync through Google Drive.'):demo?'Your saved papers stay in this browser.':'Explore open papers on sleep and memory.'"></p>
+          <button x-show="remembered && !mirror" @click="reopenFile()">Reopen My library<icon name="library-big"></icon></button>
+          <button @click="switchMode()"><span x-text="portable?'Close imported library':mirror?(driveSession==='paired'?'Browser library':'Disconnect'):demo?localName:'Sample library'"></span><icon name="arrow-right"></icon></button>
+          <p x-text="portable?paperCount(items.length)+' · '+collections.length+' collections. Export edits to share.':mirror?(driveSession==='paired'?'Changes sync through Google Drive. This browser stays paired.':'Changes sync through Google Drive.'):demo?'Your saved papers stay in this browser.':'Explore open papers on sleep and memory.'"></p>
         </div>
       </div>
       <nav>
@@ -91,7 +92,7 @@
               <article>
                 <span class="paper-icon"><icon name="file-text"></icon></span>
                 <button class="row" @click="openItem(paper.id)">
-                  <b x-text="paper.title"></b><span x-text="formatAuthors(paper.authors)"></span>
+                  <b x-text="paperTitle(paper.title)"></b><span x-text="formatAuthors(paper.authors)"></span>
                   <small x-text="[paper.journal,paper.year].filter(Boolean).join(' · ')"></small>
                 </button>
                 <button x-show="!demo || mirror" :disabled="paper.waiting || sending || syncing" class="square" aria-label="Star paper" :aria-pressed="paper.starred" @click="star(paper)"><icon name="star"></icon></button>
@@ -116,7 +117,7 @@
         <template x-if="modal==='drive'">
           <div class="sync-panel">
     <!-- shared:sync -->
-            <section class="sync-status" x-show="driveSession || syncing" role="status" aria-label="Connection status">
+            <section class="sync-status" x-show="!portable && (driveSession || syncing) && !fileBusy" role="status" aria-label="Connection status">
               <div>
                 <icon name="cloud"></icon>
                 <div><b x-text="portable?'Private file':driveSession==='local'?'Synced folder':'Google Drive'"></b>
@@ -131,6 +132,16 @@
                 <span :class="{ok:mirror && !driveError, waiting:driveSession && (!mirror || driveError)}" x-text="libraryStatus()"></span>
               </div>
             </section>
+            <section x-show="portable" class="import-summary">
+              <div><icon name="library-big"></icon><b>My library</b><span x-text="kept?'Saved offline':'File open'"></span></div>
+              <div class="import-stats">
+                <span><strong x-text="remote.length.toLocaleString()"></strong>Papers</span>
+                <span><strong x-text="collections.length.toLocaleString()"></strong>Collections</span>
+                <span><strong x-text="pdfCount.toLocaleString()"></strong>PDFs</span>
+              </div>
+            </section>
+            <p x-show="fileBusy" class="import-progress" role="status">Opening your library…</p>
+            <p class="alert" role="alert" x-show="storageNotice" x-text="storageNotice"></p>
             <p class="alert" role="alert" x-show="driveError" x-text="driveError"></p>
             <template x-if="phoneRequested">
               <section class="peer-card">
@@ -150,26 +161,34 @@
             </template>
             <template x-if="!mirror && !driveSession && !phoneRequested">
               <section class="peer-card">
+                <button x-show="remembered" class="primary login" @click="reopenFile()" :disabled="syncing"><icon name="library-big"></icon>Reopen My library</button>
                 <h3><icon name="smartphone"></icon> Open without a computer</h3>
                 <p>Choose your private <b>ReviewHunter-phone.json.gz</b> or <b>ReviewHunter-web-v1.json.gz</b> from Downloads or Google Drive. Exchange changes manually between apps.</p>
+                <label class="keep-file"><input type="checkbox" x-model="keepFile" :disabled="syncing"><span>Keep an offline copy on this device<small x-text="remembered?'Replaces the saved copy. Edits stay linked to their original file.':'Reopens automatically. Only use this on a private device.'"></small></span></label>
                 <input hidden type="file" x-ref="snapshot" aria-label="Private library file" @change="openSnapshot($el.files[0]); $el.value=''">
                 <button class="primary login" @click="$refs.snapshot.click()" :disabled="syncing"><icon name="folder-open"></icon>Open library file</button>
               </section>
             </template>
             <template x-if="mirror">
               <div>
-                <dl>
+                <dl x-show="!portable">
                   <dt>Library</dt><dd x-text="driveLabel"></dd>
                   <dt>Snapshot</dt><dd x-text="driveUpdated"></dd>
-                  <dt x-text="portable?'Opened':'Last checked'"></dt><dd x-text="driveChecked"></dd>
+                  <dt>Last checked</dt><dd x-text="driveChecked"></dd>
                 </dl>
+                <div x-show="portable" class="import-source">
+                  <icon name="file-check-2"></icon>
+                  <div><b x-text="driveLabel"></b><small x-text="'Opened '+driveChecked"></small></div>
+                  <input hidden type="file" aria-label="Updated library file" x-ref="updatedFile" @change="openSnapshot($el.files[0]); $el.value=''">
+                  <button class="square" title="Update from file" aria-label="Update from file" @click="$refs.updatedFile.click()" :disabled="syncing || sending"><icon name="refresh-cw"></icon></button>
+                </div>
                 <p x-show="pdfsPending" class="callout">Your library is ready. Desktop is still preparing the PDF copies. They’ll appear here after upload.</p>
                 <section class="peer-card" x-show="canDirect || portable">
-                  <h3><icon name="arrow-left-right"></icon> Web + Android</h3>
+                  <h3><icon name="arrow-left-right"></icon><span x-text="portable?'Manual sync':'Web + Android'"></span></h3>
                   <p x-show="canDirect" x-text="direct?'Automatic sync is on. Both apps check Drive every minute while open.':'Turn this on in both apps to sync edits directly through your private Drive.'"></p>
                   <p x-show="phoneUntil" x-text="'Access ends '+phoneUntil+'. Connect through the web app again to renew.'"></p>
-                  <p x-show="portable">Reopen the same library file to see changes saved on this device. Export your changes, then merge that file in the other app. Repeat in either direction.</p>
-                  <small>Changes stay separate from the desktop library. Keep the original file private.</small>
+                  <p x-show="portable" x-text="changeCount?'Export edits here, then merge the changes file in the other app.':'Your papers are ready. After you make an edit, you can export it to your other app.'"></p>
+                  <small x-show="!portable">Changes stay separate from the desktop library. Keep the original file private.</small>
                   <button x-show="canDirect" class="login" :class="direct?'secondary':'primary'" :disabled="sending || syncing" @click="toggleDirect()" x-text="direct?'Switch to desktop sync':'Use Web + Android sync'"></button>
                   <div x-show="direct">
                     <div class="peer-actions">
@@ -177,7 +196,7 @@
                       <input hidden type="file" x-ref="importChanges" aria-label="Changes file" @change="mergeChanges($el.files[0]); $el.value=''">
                       <button class="secondary" @click="$refs.importChanges.click()" :disabled="sending || syncing"><icon name="upload"></icon>Merge changes</button>
                     </div>
-                    <small role="status" x-text="transferStatus || (changeCount+' encrypted change '+(changeCount===1?'set':'sets'))"></small>
+                    <small role="status" x-text="transferStatus || (changeCount ? changeCount+' saved '+(changeCount===1?'edit':'edits') : portable?'No edits since import':'No shared edits yet')"></small>
                     <details x-show="conflicts.length">
                       <summary x-text="conflicts.length+' conflicting changes skipped'"></summary>
                       <p>Review the saved versions below. Copy any text you want to keep into a new edit.</p>
@@ -189,9 +208,17 @@
                 <small x-show="driveSession==='paired'">This browser keeps the access key issued by your desktop app. It is limited to the files ReviewHunter created in your Drive. Unpair on a shared device. On desktop, <b>Google Drive API → Disconnect</b> cancels every paired browser.</small>
                 <p x-show="pendingEdits" x-text="pendingEdits+' change sets waiting for desktop. Pending previews last until reload.'"></p>
                 <p x-show="syncConflict">A web change could not be applied. Review the saved edit on desktop under Google Drive &amp; Backup → Web library.</p>
+                <details x-show="portable" class="file-options">
+                  <summary>File &amp; storage</summary>
+                  <p x-text="'Source file dated '+driveUpdated+'. Choose an updated copy of the same library to refresh it. Saved edits will be reapplied.'"></p>
+                  <button class="secondary login" @click="$refs.updatedFile.click()" :disabled="syncing || sending">Update library file</button>
+                  <button class="secondary login" @click="exportLibrary()" :disabled="!exportCount || syncing || sending">Export references (<span x-text="exportCount.toLocaleString()"></span>)</button>
+                  <small>Exports references and notes as JSON. Keep the original file and PDFs separately.</small>
+                  <button class="danger login" x-show="kept" :disabled="syncing || sending" @click="removeOfflineCopy()">Remove offline copy</button>
+                </details>
                 <div class="actions">
                   <button class="primary" x-show="!portable" @click="refreshDrive()" :disabled="syncing || sending"><icon name="refresh-cw"></icon>Check now</button>
-                  <button class="secondary" @click="driveSession==='paired'?unpair():disconnected()" :disabled="sending" x-text="portable?'Close file':driveSession==='paired'?'Unpair this browser':'Disconnect'"></button>
+                  <button class="secondary" @click="portable?leaveDesktop():driveSession==='paired'?unpair():disconnected()" :disabled="sending || fileBusy" x-text="portable?'Close file':driveSession==='paired'?'Unpair this browser':'Disconnect'"></button>
                 </div>
               </div>
             </template>
@@ -276,13 +303,22 @@
           </div>
         </template>
         <template x-if="modal==='about'"><div class="about">
+          <h3 class="setting-label">Appearance</h3>
+    <!-- shared:appearance -->
+          <div class="appearance" role="group" aria-label="Appearance">
+            <button :aria-pressed="appearance==='system'" @click="chooseTheme('system')"><icon name="monitor"></icon>System</button>
+            <button :aria-pressed="appearance==='light'" @click="chooseTheme('light')"><icon name="sun"></icon>Light mode</button>
+            <button :aria-pressed="appearance==='dark'" @click="chooseTheme('dark')"><icon name="moon"></icon>Dark mode</button>
+          </div>
+    <!-- end:appearance -->
           <button class="secondary" @click="show('drive')"><icon name="cloud"></icon><span x-text="driveSession?'Manage Drive sync':'Connect Drive library'"></span></button>
-          <h3>My library</h3>
-          <p>My library saves papers, notes and PDFs in this browser on this device. Clearing site data removes them. Other sites on the same origin can access this storage.</p>
-          <button class="primary" @click="hide(); switchMode()" x-text="mirror?(driveSession==='paired'?'Use the browser library for now':'Disconnect desktop'):demo?'Open My library':'Explore the sample library'"></button>
-          <h3>Export My library</h3>
+          <h3 x-text="libraryName"></h3>
+          <p x-show="portable" x-text="paperCount(remote.length)+' · '+collections.length+' collections · '+pdfCount+' PDFs'"></p>
+          <p>Clearing site data removes local copies and edits. Other sites on the same origin can access this storage.</p>
+          <button class="primary" @click="hide(); switchMode()" x-text="portable?'Close imported library':mirror?(driveSession==='paired'?'Use the browser library for now':'Disconnect desktop'):demo?'Open '+localName:'Explore the sample library'"></button>
+          <h3 x-text="'Export '+exportName"></h3>
           <p>Download your references, notes and extracted text as JSON. Keep separate copies of your PDF files.</p>
-          <button class="secondary" :disabled="!personal.length" @click="exportLibrary">Export JSON (<span x-text="personal.length"></span>)</button>
+          <button class="secondary" :disabled="!exportCount" @click="exportLibrary">Export JSON (<span x-text="exportCount.toLocaleString()"></span>)</button>
           <h3>About ReviewHunter</h3>
           <p>Insights run locally. DOI lookups send identifiers to Crossref. Optional sync exchanges papers and edits through Google Drive. The sample library uses <a href="https://openalex.org/" target="_blank" rel="noopener">OpenAlex</a> metadata and abstracts from articles marked <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY</a>. See each DOI for the original authors and license. Formatting has been simplified.</p>
           <p>For Word, browser capture or PDF annotation, use the <a target="_blank" rel="noopener" href="https://github.com/Andrianarivelo/ReviewHunter">desktop app</a>.</p>
@@ -290,7 +326,7 @@
     <!-- shared:papers -->
         <template x-if="modal==='add' || modal==='edit'">
           <form @submit.prevent="submit">
-            <p class="callout" x-show="demo && !mirror">Papers you add go into My library, separate from the sample.</p>
+            <p class="callout" x-show="demo && !mirror">Papers you add go into <span x-text="localName"></span>, separate from the sample.</p>
             <p class="callout" x-show="direct" x-text="portable?'Saved on this device. Use Export changes to share with your other app.':'Saved to Drive for Web + Android. The desktop library stays separate.'"></p>
             <p class="callout" x-show="mirror && !direct">Changes go to your desktop library through Drive. Existing private notes stay on desktop. Web notes sync as a separate note.</p>
             <div class="tabset" x-show="modal==='add'">
@@ -319,16 +355,16 @@
                 <label>Notes<textarea rows="3" x-model="form.note"></textarea></label>
               </div>
             </template>
-            <button x-show="modal==='edit'||tab!=='file'" class="primary" type="submit" :disabled="busy" x-text="direct?(portable?'Save on device':'Save to Drive'):mirror?'Send to desktop':modal==='edit'?'Save changes':'Add to My library'"></button>
+            <button x-show="modal==='edit'||tab!=='file'" class="primary" type="submit" :disabled="busy" x-text="direct?(portable?'Save on device':'Save to Drive'):mirror?'Send to desktop':modal==='edit'?'Save changes':'Add to '+localName"></button>
           </form>
         </template>
         <template x-if="modal==='paper' && current">
           <div class="about">
-            <h3 x-text="current.title"></h3><p x-text="formatAuthors(current.authors)"></p>
+            <h3 x-text="paperTitle(current.title)"></h3><p x-text="formatAuthors(current.authors)"></p>
             <b x-text="[current.journal,current.year].filter(Boolean).join(' · ')"></b>
             <p><a x-show="current.doi" :href="'https://doi.org/'+encodeURI(current.doi||'')" target="_blank" rel="noopener" x-text="current.doi"></a> <span x-text="current.license"></span></p>
             <div class="actions">
-              <button class="primary" x-show="demo && !mirror" @click="fileCollection=''; operation(()=>saveBatch([normalizePaper(current)]))">Save to My library</button>
+              <button class="primary" x-show="demo && !mirror" @click="fileCollection=''; operation(()=>saveBatch([normalizePaper(current)]))" x-text="'Save to '+localName"></button>
               <button class="primary" x-show="(mirror || !demo) && !current.waiting" @click="edit">Edit &amp; take notes</button>
               <button x-show="current.pdf" class="secondary" @click="openPDF">Open PDF</button>
               <template x-for="(file,i) in current.pdfs || []" :key="file">
@@ -348,7 +384,7 @@
             <p x-text="current.keywords.join(' · ')"></p>
           </div>
         </template>
-        <div x-show="modal==='remove'"><p x-text="current?.title"></p><p x-text="direct?'This hides the paper in Web + Android. The desktop copy stays intact.':mirror?'The desktop app will move this paper to Trash. You can restore it there.':'This also removes the attached PDF and notes.'"></p>
+        <div x-show="modal==='remove'"><p x-text="paperTitle(current?.title)"></p><p x-text="direct?'This hides the paper in Web + Android. The desktop copy stays intact.':mirror?'The desktop app will move this paper to Trash. You can restore it there.':'This also removes the attached PDF and notes.'"></p>
           <div class="actions"><button class="secondary" @click="show('paper')">Cancel</button><button class="danger" @click="removePaper" x-text="direct?'Remove from view':mirror?'Move to Trash':'Remove permanently'"></button></div>
         </div>
         <p x-show="busy" role="status">Saving papers…</p>

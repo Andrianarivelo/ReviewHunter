@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.content.res.Configuration;
+import android.view.View;
+import android.view.WindowInsetsController;
 import android.os.Bundle;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
@@ -30,13 +33,14 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final int IMPORT = 1, CAMERA = 2;
     private WebView web;
+    private FrameLayout root;
     private Device device;
     private PermissionRequest pendingCamera;
     private ValueCallback<Uri[]> pendingImport;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         web = new WebView(this);
         root.addView(web);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -49,6 +53,7 @@ public final class MainActivity extends Activity {
             });
         }
         setContentView(root);
+        setDark(getPreferences(MODE_PRIVATE).getBoolean("dark", systemDark()));
 
         WebSettings settings = web.getSettings();
         settings.setAllowFileAccess(false);
@@ -130,6 +135,35 @@ public final class MainActivity extends Activity {
             }
         });
         web.loadUrl(ORIGIN + "/index.html");
+    }
+
+    boolean systemDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @SuppressWarnings("deprecation")
+    void setDark(boolean dark) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("dark", dark).apply();
+        int background = dark ? 0xff0d191d : 0xfff7f7f2;
+        root.setBackgroundColor(background);
+        web.setBackgroundColor(background);
+        getWindow().setStatusBarColor(background);
+        getWindow().setNavigationBarColor(background);
+        if (Build.VERSION.SDK_INT >= 30) {
+            int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : flags, flags);
+        } else {
+            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : flags);
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        web.evaluateJavascript("window.reviewSystemTheme && window.reviewSystemTheme()", null);
     }
 
     @Override protected void onNewIntent(Intent intent) {

@@ -13,7 +13,7 @@ for (const name of ['pdf','pdf.worker']) {
 const site = read('../pages/dist/index.html');
 let html = read('web/index.html').replace('<!-- scripts -->', () =>
   site.slice(site.indexOf('<script defer'),site.indexOf('</head>')));
-for (const part of ['insights','evidence','sync','papers']) {
+for (const part of ['insights','evidence','sync','papers','appearance']) {
   const block = site.split('<!-- shared:'+part+' -->')[1]?.split('<!-- end:'+part+' -->');
   const slot = '<!-- '+part+' -->';
   if (block?.length!==2 || !html.includes(slot)) throw Error('Missing shared component: '+part);
@@ -21,10 +21,11 @@ for (const part of ['insights','evidence','sync','papers']) {
     .replaceAll('This browser','This phone').replace('Choose files or drop them here','Choose files')
     .replace('every paired browser','every paired device'));
 }
+html = html.replace('<!-- landscape -->',()=>read('web/landscape.svg'));
 html = html.replaceAll(/<icon name="([a-z0-9-]+)"><\/icon>/g, (_,name)=>
   read('../pages/node_modules/lucide-static/icons/'+name+'.svg').replace('<svg','<svg aria-hidden="true"'));
 writeFileSync(out+'/index.html', html);
-for (const asset of ['mobile.css','shelf.svg']) cpSync('web/'+asset,out+'/'+asset);
+cpSync('web/mobile.css',out+'/mobile.css');
 appendFileSync(out+'/licenses.txt','\njsQR\n'+read('node_modules/jsqr/LICENSE'));
 await build({entryPoints:['web/mobile.js'],bundle:true,platform:'browser',minify:true,
   define:{GOOGLE_WEB_CLIENT:'""'},outfile:out+'/app.js',external:['./pdf.mjs']});

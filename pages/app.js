@@ -8,7 +8,27 @@ const PAIRED_BOOT_MS = 20000;
 // After a deployment the page reloads by itself. While a dialog is open it checks again this often.
 const UPDATE_RETRY_MS = 2000;
 let worker, pending, toastTimer, pdfUrl;
+const scheme=matchMedia('(prefers-color-scheme: dark)');
+const themeKey='reviewhunter-appearance';
+function savedTheme() {
+  try {
+    const saved=localStorage.getItem(themeKey);
+    if (['system','dark','light'].includes(saved)) return saved;
+  } catch {}
+  return null;
+}
+function isDark(platform,mode) {
+  return mode==='dark' || (mode==='system' && (platform?.systemDark?.()??scheme.matches));
+}
 const raw = x => Alpine.raw(x);
+// Multiple controls read the same filtered list on each keystroke. Edits replace
+// paper objects and the containing array, so old results can be garbage collected.
+const searches=new WeakMap(), lists=new WeakMap();
+function matches(p,query) {
+  if (!searches.has(p)) searches.set(p,[p.title,...p.authors,...p.keywords,p.doi,p.journal,p.abstract,p.year,p.note]
+    .join(' ').toLowerCase());
+  return searches.get(p).includes(query);
+}
 const distinct = list => [...new Set(list)].filter(Boolean).sort((a,b)=>a.localeCompare(b));
 const blank = () => ({title:'', authors:'', year:'', journal:'', doi:'', keywords:'', collections:'', note:'', abstract:''});
 
@@ -48,26 +68,39 @@ function download(content, name) {
 
 window.reviewApp = (platform = null) => ({
   ...window.insightsPart(), ...syncControls(platform), blankForm:blank, cancelAnalysis:stopAnalysis, normalizePaper: normalize,
-  dark:false, ready:false, menu:false, modeMenu:false, modal:'', busy:false, message:'', warning:'',
+  appearance:savedTheme()||'system',dark:isDark(platform,savedTheme()||'system'),ready:false, menu:false, modeMenu:false, modal:'', busy:false, message:'', warning:'',
   virtual:'graph', note:{open:false}, selectedAuthor:null, tagFilter:[], includeSub:false,
   demo:true, samples:[], personal:[], collections:[], facets:{authors:[]}, allTags:[],
   selectedCollectionId:null, query:'', order:'newest', shown:40, current:null, form:blank(), tab:'file', identifier:'',
   revision:0, localError:'', fileCollection:'',
   get items() { return this.mirror ? this.remote : this.demo ? this.samples : this.personal; },
-  get libraryName() { return this.mirror ? (this.portable?'File library':this.direct?'Drive library':'Desktop library') : this.demo ? 'Sample library' : 'My library'; },
+  get localName() { return this.remembered || this.portable?'Local papers':'My library'; },
+  get libraryName() { return this.mirror ? (this.portable?'My library':this.direct?'Drive library':'Desktop library') : this.demo ? 'Sample library' : this.localName; },
+  get exportCount() { return this.portable?this.remote.length:this.personal.length; },
+  get exportName() { return this.portable?this.libraryName:this.localName; },
+  // Some publishers put JATS formatting in metadata. Keep it intact for sync
+  // and strip only formatting tags for display, never injecting publisher HTML.
+  paperTitle(title) {
+    return (title||'').replace(/<\/?(?:jats:)?(?:scp|sc|small-caps|i|italic|b|bold|sup|sub|em|strong|math|span|title|article-title|inf|overline|underline)\b[^>]*>/gi,'')
+      .replace(/&(amp|lt|gt|nbsp|quot|apos);/g,(_,name)=>({amp:'&',lt:'<',gt:'>',nbsp:' ',quot:'"',apos:"'"})[name]);
+  },
   get pageName() {
     if (this.virtual==='graph') return this.insightTitle();
     if (this.virtual==='collection') return this.collections.find(c=>c.id===this.selectedCollectionId)?.name;
     return this.virtual==='starred' ? 'Starred' : 'All papers';
   },
   get filtered() {
-    const search = this.query.toLowerCase().trim();
-    const results = raw(this.items).filter(p=>
-      (this.virtual!=='starred'||p.starred) &&
-      (this.virtual!=='collection'||p.collections.includes(this.pageName)) &&
-      (!search || [p.title,...p.authors,...p.keywords,p.doi,p.journal,p.abstract,p.year,p.note].join(' ').toLowerCase().includes(search)));
-    return results.sort((a,b)=>this.order==='title'?a.title.localeCompare(b.title):
-      this.order==='oldest'?(a.year||Infinity)-(b.year||Infinity):(b.year||0)-(a.year||0));
+    const query=this.query.trim().toLowerCase(), papers=raw(this.items);
+    const {virtual,order}=this, collection=virtual==='collection'?this.pageName:null;
+    const cached=lists.get(papers);
+    if (cached && cached.query===query && cached.virtual===virtual && cached.order===order && cached.collection===collection)
+      return cached.results;
+    const results=papers.filter(p=>(virtual!=='starred'||p.starred) &&
+      (virtual!=='collection'||p.collections.includes(collection)) && (!query||matches(p,query)));
+    results.sort((a,b)=>order==='title'?a.title.localeCompare(b.title):
+      order==='oldest'?(a.year||Infinity)-(b.year||Infinity):(b.year||0)-(a.year||0));
+    lists.set(papers,{query,virtual,order,collection,results});
+    return results;
   },
   async init() {
     if (!platform && "serviceWorker" in navigator) {
@@ -92,8 +125,12 @@ window.reviewApp = (platform = null) => ({
       this.revision = library?.revision || 0;
       this.personal = library?.papers || [];
       this.demo = !library || library.demo;
-      this.dark = !!library?.dark;
+      if (!savedTheme() && library?.dark) this.appearance='dark';
     } catch { this.localError = 'Browser storage is unavailable. Enable site data to save papers.'; }
+    const updateScheme=()=>this.applyTheme();
+    scheme.addEventListener('change',updateScheme);
+    if (platform) window.reviewSystemTheme=updateScheme;
+    this.applyTheme();
     if (this.demo) await this.loadSample();
     this.sidebar();
     // A paired browser opens the desktop library directly. Give the first connection a few
@@ -130,8 +167,10 @@ window.reviewApp = (platform = null) => ({
   },
   sidebar() {
     const papers = raw(this.items);
-    this.collections = distinct(papers.flatMap(p=>p.collections)).map((name,i)=>({name,id:i+1,
-      count:papers.filter(p=>p.collections.includes(name)).length}));
+    const counts=new Map();
+    for (const p of papers) for (const name of new Set(p.collections)) counts.set(name,(counts.get(name)||0)+1);
+    this.collections = distinct([...counts.keys()]).map((name,i)=>({name,id:i+1,
+      count:counts.get(name)}));
     this.allTags = distinct(papers.flatMap(p=>p.keywords)).map(name=>({name}));
     this.facets.authors = distinct(papers.flatMap(p=>p.authors)).map(name=>({name}));
   },
@@ -188,11 +227,17 @@ window.reviewApp = (platform = null) => ({
     this.navigate('all');
     if (!platform && this.items.length) this.openInsight('overview');
   },
-  async theme() {
-    this.dark=!this.dark;
+  applyTheme() {
+    this.dark=isDark(platform,this.appearance);
+    platform?.setDark?.(this.dark);
     this.$nextTick(()=>{ if(this.virtual==='graph' && this.insightHasData()) this.renderInsight(); });
-    try { await this.persist(this.personal); } catch(e) { this.toast(e.message); }
   },
+  chooseTheme(mode) {
+    this.appearance=mode;
+    try { localStorage.setItem(themeKey,mode); } catch { this.toast('Appearance will reset on restart.'); }
+    this.applyTheme();
+  },
+  theme() { this.chooseTheme(this.dark?'light':'dark'); },
   navigate(view, id=null) {
     this.insight.request++;
     if (pending) stopAnalysis();
@@ -215,7 +260,7 @@ window.reviewApp = (platform = null) => ({
     this.$nextTick(()=>dialog.querySelector('h2')?.focus());
   },
   hide() {
-    if (this.busy || this.sending) return;
+    if (this.busy || this.sending || this.fileBusy) return;
     if (this.modal==='drive' && !this.driveSession) this.closeSource();
     document.getElementById('library-dialog').close(); this.modal='';
     this.current=null;
@@ -263,7 +308,7 @@ window.reviewApp = (platform = null) => ({
     }
     await this.persist([...entries,...current],false);
     this.navigate('all');
-    this.toast(`Saved ${added.length} to My library` + (added.length===records.length?'':` · skipped ${records.length-added.length} duplicates`));
+    this.toast(`Saved ${added.length} to ${this.localName}` + (added.length===records.length?'':` · skipped ${records.length-added.length} duplicates`));
   },
   async importFiles(files) {
     if (!files.length) return;
@@ -319,6 +364,7 @@ window.reviewApp = (platform = null) => ({
     } catch { this.warning='Clipboard access is unavailable in this browser.'; }
   },
   exportLibrary() {
-    download(JSON.stringify(raw(this.personal).map(({pdf,...p})=>p),null,2),'ReviewHunter-library.json');
+    const rows=raw(this.portable?this.remote:this.personal).map(({pdf,pdfs,ownKeywords,terms,revision,waiting,...p})=>p);
+    download(JSON.stringify(rows,null,2),'ReviewHunter-library.json');
   },
 });

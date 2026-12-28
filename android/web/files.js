@@ -34,6 +34,8 @@ async function read(name,type) {
 }
 
 export const platform={
+  systemDark:()=>ReviewDevice.systemDark?.(),
+  setDark:value=>ReviewDevice.setDark?.(value),
   loadPairing:()=>ReviewDevice.loadPairing(),
   savePairing:code=>ReviewDevice.savePairing(code),
   forgetPairing:()=>ReviewDevice.forgetPairing(),

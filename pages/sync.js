@@ -1,3 +1,4 @@
+import {resumeImport,selectImport,savedImport,readImport,saveImport,forgetImport,saveCount} from './saved-library.js';
 import {journal,peerKey} from './peers.js';
 import {openPortable,publish,pull} from './portable.js';
 import {addition,change,preview,sign} from './edits.js';
@@ -62,6 +63,7 @@ export function syncControls(platform = null) {
   try { saved = JSON.parse(localStorage.getItem(localKey)); } catch {}
   return {
     phoneRequested:!platform && takePhone(),phoneLink:'',phoneError:'',phoneUntil:'',
+    keepFile:!!platform,remembered:null,kept:false,fileBusy:false,storageNotice:'',pdfCount:0,
     portable:false,direct:false,canDirect:false,changeCount:0,conflicts:[],pdfLinks:{},transferStatus:'',
     sending:false, pendingEdits:0, syncConflict:false, mirror:false, remote:[], syncing:false, driveError:'', driveChecked:'', driveUpdated:'', driveLabel:'',
     driveSession:'', driveAccount:'', driveSearched:'', pdfsPending:false, waitingFolder:'', latestPdf:'',
@@ -89,7 +91,7 @@ export function syncControls(platform = null) {
     },
     // Start following the desktop. Returns a promise that settles after the first attempt,
     // so the app can open straight on the desktop library instead of the sample.
-    initSync() {
+    async initSync() {
       const refresh = () => {
         if (document.hidden) return;
         if (!source) this.followDesktop();
@@ -97,7 +99,9 @@ export function syncControls(platform = null) {
       };
       document.addEventListener('visibilitychange',refresh);
       window.addEventListener('online',refresh);
-      window.addEventListener('pagehide',()=>{ if (source) this.disconnected(); });
+      window.addEventListener('pagehide',event=>{
+        if (source && !(this.portable && event.persisted)) this.disconnected();
+      });
       // A page restored from the back/forward cache lost its session in pagehide.
       window.addEventListener('pageshow',event=>{ if (event.persisted) this.followDesktop(); });
       // A pairing link pasted into a tab that is already open: take it and follow the new pairing.
@@ -116,6 +120,12 @@ export function syncControls(platform = null) {
         if (!next.broken) this.followDesktop(true);
       });
       if (broken) this.driveError=incomplete;
+      const run=generation;
+      try { this.remembered=await savedImport(); } catch {}
+      if (run!==generation) return;
+      if (this.remembered && resumeImport() && !arrived && !this.phoneRequested && !location.hash.startsWith('#pair=')) {
+        return this.reopenFile();
+      }
       return this.followDesktop();
     },
     // Never switch libraries behind an import or editor. A manual connection searches only
@@ -132,6 +142,7 @@ export function syncControls(platform = null) {
     },
     // Switch to the browser library for now. The pairing stays, so the next visit follows the desktop again.
     leaveDesktop() {
+      if (this.portable) selectImport(false);
       paused=true;
       this.disconnected();
     },
@@ -207,31 +218,81 @@ export function syncControls(platform = null) {
       } finally { if (run===generation) this.syncing=false; }
       return this.refreshDrive();
     },
-    async openSnapshot(file) {
-      if (!file || this.syncing || source) return;
-      this.closeSource();
-      this.driveError=''; this.syncing=true;
+    async reopenFile() {
+      if (!this.remembered || this.syncing || this.sending) return;
+      if (this.mirror) this.leaveDesktop();
+      if (this.modal!=='drive' && this.ready) this.show('drive');
+      await this.openSnapshot(null,true);
+    },
+    async removeOfflineCopy() {
+      if (this.fileBusy || this.sending || this.syncing) return;
+      try {
+        await forgetImport();
+        this.kept=false; this.remembered=null;
+        this.storageNotice='Offline copy removed. Keep your original file to reopen this library.';
+      } catch { this.driveError='Could not remove the offline copy. Try again.'; }
+    },
+    async openSnapshot(file,restore=false) {
+      if ((!file && !restore) || this.syncing || this.sending || (source && !this.portable)) return;
+      const replacing=this.portable;
+      if (!replacing) this.closeSource();
+      this.driveError=''; this.syncing=this.fileBusy=true;
       const run=generation;
       try {
+        if (restore) file=await readImport();
         const session=await openPortable(file);
+        if (run!==generation) return;
+        if (replacing && session.book.tag!==book.tag) {
+          this.driveError='This file belongs to another library. Close the current library to open it separately.';
+          return;
+        }
         await pull(session,'',session.book);
         if (run!==generation) return;
+        this.storageNotice='';
+        let keep=restore || (replacing?this.kept:this.keepFile);
+        if (keep && !restore) {
+          try { this.remembered=await saveImport(session,file); }
+          catch {
+            keep=false;
+            this.storageNotice='Opened for this session only. Check space and storage permissions to keep a copy.';
+          }
+        }
+        if (run!==generation) return;
+        this.kept=keep;
+        selectImport(keep);
+        paused=true;
         source=session; book=session.book; sync=session.sync; desktop=session.papers;
         this.pdfLinks=session.links; this.portable=this.direct=true;
         this.driveSession='file'; this.driveLabel=file.name; this.driveUpdated=time(file.lastModified||Date.now());
         this.driveChecked=time(Date.now());
+        this.transferStatus='';
         this.renderChanges();
-        this.hide();
-        this.toast('File opened · '+this.paperCount(this.remote.length));
+        this.fileBusy=false;
+        if (!replacing) this.hide();
+        if (!restore) this.toast(this.storageNotice || ((replacing?'Refreshed':keep?'Saved offline':'File opened')+' · '+this.paperCount(this.remote.length)));
       } catch {
-        if (run===generation) this.driveError='Could not open this copy. Select a ReviewHunter .json.gz library and allow site storage.';
-      } finally { if (run===generation) this.syncing=false; }
+        if (run!==generation) return;
+        if (restore) selectImport(false);
+        this.driveError=restore?'Could not restore the saved copy. Reopen the original library file.':
+          'Could not open this copy. Select a ReviewHunter .json.gz library and allow site storage.';
+      } finally { if (run===generation) this.syncing=this.fileBusy=false; }
     },
     renderChanges() {
       const base=preview(desktop,queued.values());
       const view=book ? book.render(base) : {papers:base,conflicts:[]};
       this.conflicts=view.conflicts;
       this.changeCount=book?.items.size||0;
+      const files=new Set();
+      let attached=0;
+      for (const paper of view.papers) {
+        if (paper.pdf) attached++;
+        for (const name of paper.pdfs||[]) files.add(name);
+      }
+      this.pdfCount=attached+files.size;
+      if (this.kept && this.remembered && this.remembered.count!==view.papers.length) {
+        this.remembered.count=view.papers.length;
+        saveCount(book.tag,view.papers.length).catch(()=>{this.storageNotice='Reopen this file to refresh the library count.';});
+      }
       this.applyMirror(view.papers);
     },
     async toggleDirect() {
@@ -401,11 +462,12 @@ export function syncControls(platform = null) {
       const collection = this.virtual==='collection' && this.pageName;
       const scope = this.insightCollectionIds().map(id=>this.collections.find(c=>c.id===id)?.name);
       const current = this.current?.id;
-      this.remote=papers; this.mirror=true; this.sidebar();
+      this.remote=papers; this.mirror=true;
       if (first) {
         this.resetLibrary();
         return;
       }
+      this.sidebar();
       if (this.modal==='paper') {
         this.current=papers.find(p=>p.id===current);
         if (!this.current) this.hide();
@@ -444,6 +506,7 @@ export function syncControls(platform = null) {
       this.driveSession=''; this.driveAccount=''; this.driveSearched=''; this.pdfsPending=false; this.waitingFolder=''; this.latestPdf='';
       this.syncing=false; this.driveWaiting=false; this.driveChoices=[];
       book=null; this.canDirect=this.direct=this.portable=false;
+      this.pdfCount=0; this.kept=this.fileBusy=false; this.storageNotice='';
       this.changeCount=0; this.conflicts=[]; this.pdfLinks={}; this.transferStatus='';
       sync=null; desktop=[]; queued.clear(); this.pendingEdits=0; this.syncConflict=false; this.sending=false;
     },

@@ -11,7 +11,10 @@ window.reviewApp = () => {
   let request,stream, scanId=0, pdf, task, renderTask, docBlob, drawId=0;
   const {init,hide} = app;
   return Object.assign(app, {
-    connectCode:'',connectLink:'',
+    connectCode:'',connectLink:'',nightPaper:false,
+    totals(papers,collections) {
+      return papers.toLocaleString()+(papers===1?' paper':' papers')+' · '+collections.toLocaleString()+(collections===1?' collection':' collections');
+    },
     async startBrowser() {
       this.stopScan();
       this.driveError='';
@@ -140,6 +143,7 @@ window.reviewApp = () => {
     },
     openPDF() { return this.readDocument(this.current.pdf); },
     async readDocument(blob) {
+      this.nightPaper=this.dark;
       reader().showModal();
       docBlob=blob;
       this.pdfStatus='Opening PDF…';

@@ -56,6 +56,9 @@ final class Device {
 
     @JavascriptInterface public String takeDOI() { return sharedDOI.getAndSet(""); }
 
+    @JavascriptInterface public boolean systemDark() { return host.systemDark(); }
+    @JavascriptInterface public void setDark(boolean dark) { host.runOnUiThread(() -> host.setDark(dark)); }
+
     @JavascriptInterface public String loadPairing() { return pairing.load(); }
     @JavascriptInterface public boolean savePairing(String code) { return pairing.save(code); }
     @JavascriptInterface public void forgetPairing() { pairing.forget(); }

@@ -1,35 +1,42 @@
 # ReviewHunter for Android
 
-[Download the signed APK](https://github.com/Andrianarivelo/ReviewHunter/releases/download/android-v1.1.0/ReviewHunter.apk) · [Release and checksum](https://github.com/Andrianarivelo/ReviewHunter/releases/tag/android-v1.1.0)
+[Download the signed APK](https://github.com/Andrianarivelo/ReviewHunter/releases/download/android-v1.2.0/ReviewHunter.apk) · [Release and checksum](https://github.com/Andrianarivelo/ReviewHunter/releases/tag/android-v1.2.0)
 
 Install on Android 9 or later with an up-to-date Android System WebView. Open the APK in Files and, if prompted, allow that app to install it. For updates, install over the existing copy to keep your data.
 
 <p>
   <img src="screenshots/library.png" width="31%" alt="Sample library and paper search">
+  <img src="screenshots/night.png" width="31%" alt="The same library in dark mode">
   <img src="screenshots/overview.png" width="31%" alt="Insights overview and publication timeline">
-  <img src="screenshots/drive.png" width="31%" alt="Pairing through Google Drive">
 </p>
+
+**Updating from 1.1** — Open **Drive → Open library file** once more, select the same compressed library and leave **Keep an offline copy** checked. Version 1.1 saved the edits only. The new app reopens the library and reapplies your existing edits. Install over the previous version to retain them.
 
 ## Start reading
 
-- Tap **ReviewHunter** to switch between the sample, **My library** and **Drive & files**. A bookmark on a sample paper saves a copy to My library.
+- Tap **ReviewHunter** to see your active library and switch collections of papers. Imported files appear as **My library**. Any papers already stored locally remain accessible under **Local papers**. Bookmarks on sample articles save a local copy.
+- Tap the moon or sun at the top to change appearance. **Library settings → Appearance** offers **System**, **Light mode** and **Dark mode**. The app follows Android by default and respects reduced motion. Tap the contrast icon in the PDF reader to switch between dimmed and original colors. Use the original colors for figures and diagrams.
 - Tap **+** to add a PDF, BibTeX, RIS, CSV or JSON file, look up a DOI, or enter a reference. Share a DOI link from another Android app to prefill the lookup. Review it before submitting to Crossref.
 - Open a paper to read its PDF, save a copy, copy its reference, find similar papers, or edit notes and collections. Separate multiple collections with semicolons.
 - Tap **Insights** to explore all 15 analyses, including Knowledge map, Synthesis, Hidden links and Reading guide. Tap chart elements to see supporting papers. Export data as CSV or JSON and supported plots as PNG.
-- Use the settings button for dark mode or to export My library. To move personal papers from the browser, export JSON there and import it here. Keep a separate copy of the PDFs. Clearing app data or uninstalling removes local papers.
+- Use the settings button to export the open file library as JSON or to back up local papers. To move personal papers from the browser, export JSON there and import it here. Keep a separate copy of the PDFs. Clearing app data or uninstalling removes local papers.
 
 My library and the sample work offline from the first launch. The app bundles the [web library](../pages/README.md), PDF.js, fonts and analysis workers. Your personal library lives in this app's private storage, separate from Chrome. Word integration, PDF annotation, automatic PDF retrieval, Zotero sync, shared-library administration and backups remain desktop features.
 
 ## Sync without a computer
 
-Start from an existing private ReviewHunter Web library. Your local **My library** stays separate.
+Start from an existing private ReviewHunter Web library. Importing it keeps any previous local papers separate.
 
 **With a file, no API setup required**
 
 1. Download `ReviewHunter-web-v1.json.gz` from your private ReviewHunter Web folder in Drive or use a prepared `ReviewHunter-phone.json.gz` copy. Keep the file compressed and private. The original snapshot includes a desktop signing key.
 2. On Android tap **Drive → Open library file**. On the [website](https://andrianarivelo.com/ReviewHunter/#drive) tap **Open library file**. Choose the same file in both. The app reads it locally. A paper with an existing PDF opens its Drive link or searches Drive by filename. Use the Google account that owns the library.
 3. Edit on either device. In its Drive panel tap **Export changes** and save the JSON file in Downloads or private Drive. In the other app open the same library, tap **Merge changes** and choose that JSON. Repeat in either direction. Repeating a transfer skips changes already present.
-4. Reopen the original library file after restarting. Encrypted changes stay in this app or browser profile. Export them regularly, especially before clearing site data or uninstalling. A manual exchange never updates the original file automatically.
+4. **Keep an offline copy** is on by default in Android and optional on the website. It stores one encrypted copy per app or browser profile, including PDF links. Existing linked PDFs still require Drive access. **Close file** switches libraries. Open **Drive → Reopen My library** to return. **File & storage → Remove offline copy** removes the saved base and leaves your edits available for the original file.
+5. The sync screen shows the live counts of papers, collections and PDFs. Use the refresh button next to the file name to load an updated copy of the same library. Edits are reapplied. Check for conflicts after updating. **Export changes** becomes available after your first edit. Use **File & storage → Export references** for a JSON export of the active library.
+6. Keep your original file and regularly export changes before clearing site data or uninstalling. Manual sync does not write to the original file or send changes to Drive automatically.
+
+[See the connection screen](screenshots/drive.png)
 
 **With Google Drive**
 

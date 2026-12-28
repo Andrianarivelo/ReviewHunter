@@ -4,14 +4,15 @@ import {peerKey,journal} from './peers.js';
 
 const storage=createStore('reviewhunter-changes-v1','changes');
 
-// Only the encrypted changes persist. Reopening the same file restores them.
+// Changes live independently of the optional offline copy. Reopening the same file restores them.
 // Never save the desktop signing key, the snapshot, or Google credentials here.
 export async function openPortable(file) {
   const {papers,sync,links}=await decode(file.stream(),true);
-  const book=await journal(sync.mobileKey||await peerKey(sync.key));
+  const mobileKey=sync.mobileKey||await peerKey(sync.key);
+  const book=await journal(mobileKey);
   const folder=book.tag;
   return {
-    book,
+    book,mobileKey,
     sync:{pdfs:true,text:true},
     links:links||{},
     papers,
