@@ -257,9 +257,10 @@ export function driveSource(token, expires, request=fetch, {renew=null, pinned='
           read:async()=>decode((await get('/'+f.id,{alt:'media'})).body)};
       }));
     },
-    async pdf(folder,name) {
+    async pdf(folder,name,download=false) {
       const files = await find(name,folder);
       if (files.length!==1) throw new Error('PDF unavailable. Check that Drive has finished copying it and the folder is private.');
+      if (download) return (await get('/'+files[0].id,{alt:'media'})).blob();
       return 'https://drive.google.com/file/d/'+files[0].id+'/view';
     },
   };

@@ -38,6 +38,7 @@ function analyse(payload) {
 }
 
 function download(content, name) {
+  if (window.reviewSaveFile) return window.reviewSaveFile(new Blob([content],{type:'application/json'}),name);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content],{type:'application/json'}));
   a.download = name;
@@ -45,8 +46,8 @@ function download(content, name) {
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
-window.reviewApp = () => ({
-  ...window.insightsPart(), ...syncControls(), blankForm:blank, cancelAnalysis:stopAnalysis, normalizePaper: normalize,
+window.reviewApp = (platform = null) => ({
+  ...window.insightsPart(), ...syncControls(platform), blankForm:blank, cancelAnalysis:stopAnalysis, normalizePaper: normalize,
   dark:false, ready:false, menu:false, modeMenu:false, modal:'', busy:false, message:'', warning:'',
   virtual:'graph', note:{open:false}, selectedAuthor:null, tagFilter:[], includeSub:false,
   demo:true, samples:[], personal:[], collections:[], facets:{authors:[]}, allTags:[],
@@ -69,7 +70,7 @@ window.reviewApp = () => ({
       this.order==='oldest'?(a.year||Infinity)-(b.year||Infinity):(b.year||0)-(a.year||0));
   },
   async init() {
-    if ("serviceWorker" in navigator) {
+    if (!platform && "serviceWorker" in navigator) {
       // A new site version took over a page that was running the previous one: reload once so
       // the page and its cached files match. The first worker to take charge of a page that
       // came straight from the network (a first visit) changes nothing, so it does not reload.
@@ -107,7 +108,8 @@ window.reviewApp = () => ({
       if (linkedView()) this.openInsight(linkedView());
       else if (location.hash==='#drive') this.show('drive');
     });
-    await this.openInsight(linkedView()||'overview');
+    if (platform) this.navigate('all');
+    else await this.openInsight(linkedView()||'overview');
     this.$watch('insight.selected', value => {
       if (value) this.$nextTick(()=>this.$refs.rail.querySelector('button')?.focus());
     });
@@ -184,7 +186,7 @@ window.reviewApp = () => ({
     try { await this.persist(this.personal,target); }
     catch (e) { this.toast(e.message); return; }
     this.navigate('all');
-    if (this.items.length) this.openInsight('overview');
+    if (!platform && this.items.length) this.openInsight('overview');
   },
   async theme() {
     this.dark=!this.dark;
@@ -206,6 +208,7 @@ window.reviewApp = () => ({
   show(name) {
     this.menu=false; this.modeMenu=false; this.warning='';
     this.modal=name;
+    if (platform) document.getElementById('library-dialog').scrollTop=0;
     if (name==='drive' && this.driveSession && !this.mirror && !this.driveChoices.length) this.refreshDrive();
     const dialog=document.getElementById('library-dialog');
     if (!dialog.open) dialog.showModal();

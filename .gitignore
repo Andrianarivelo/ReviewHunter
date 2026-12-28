@@ -23,3 +23,11 @@ native_host/
 .codex/
 
 /pages/node_modules/
+
+/android/node_modules/
+/android/local.properties
+*.keystore
+*.jks
+*.p12
+*.apk
+*.idsig

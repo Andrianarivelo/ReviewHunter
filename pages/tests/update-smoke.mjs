@@ -89,8 +89,14 @@ export async function updateSmoke(browser, home, site) {
 
   // 3. Same as 1 for someone who visited minutes before the deployment: the browser's ordinary
   //    cache still holds the old page as fresh. Nothing is intercepted in this context, because
-  //    interception switches that cache off (Google is unreachable through the launch options).
+  //    interception switches that cache off. A system proxy can ignore Chromium's host
+  //    resolver rules, so also keep the synthetic pairing away from Google at the Fetch API.
   const plain=await browser.newContext();
+  await plain.addInitScript(()=>{
+    const request=window.fetch.bind(window);
+    window.fetch=(url,options)=>new URL(url.url||url,location.href).origin===location.origin
+      ? request(url,options) : Promise.reject(new TypeError('Offline'));
+  });
   const visitor=await plain.newPage();
   site.root=old;
   await visitor.goto(home);

@@ -44,7 +44,10 @@ export function parseText(name, text) {
 export async function readPDF(file) {
   const pdfjs = await import('./pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.mjs',location.href).href;
-  const task = pdfjs.getDocument({data: await file.arrayBuffer(),isEvalSupported:false});
+  // A document provider's temporary read grant can expire when the app closes.
+  const bytes = await file.arrayBuffer();
+  const pdfFile = new Blob([bytes], {type:'application/pdf'});
+  const task = pdfjs.getDocument({data: bytes,isEvalSupported:false});
   try {
     const pdf = await task.promise;
     const {info} = await pdf.getMetadata();
@@ -58,7 +61,7 @@ export async function readPDF(file) {
     const fulltext = pages.join('\n');
     return normalize({title:info.Title || file.name.replace(/\.pdf$/i,''), authors:info.Author,
       abstract:fulltext.match(/\babstract\b\s*[:.—-]?\s*([\s\S]{80,3500}?)\s*(?:\bkeywords\b|\bintroduction\b)/i)?.[1],
-      fulltext,pdf:file});
+      fulltext,pdf:pdfFile});
   } finally { await task.destroy(); }
 }
 

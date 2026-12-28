@@ -1,0 +1,9 @@
+<resources>
+    <color name="evergreen">#113d35</color>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/evergreen</item>
+        <item name="android:statusBarColor">@color/evergreen</item>
+        <item name="android:navigationBarColor">@color/evergreen</item>
+        <item name="android:colorAccent">@color/evergreen</item>
+    </style>
+</resources>

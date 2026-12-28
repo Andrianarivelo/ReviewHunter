@@ -73,7 +73,9 @@
         <span x-text="syncConflict?'Edit conflict · Review on desktop':driveError?'Sync interrupted · Check Drive':pendingEdits+' pending · Open desktop to finish syncing'"></span>
       </button>
       <main>
+    <!-- shared:insights -->
         <!-- workspace -->
+    <!-- end:insights -->
         <template x-if="virtual!=='graph'">
           <section class="library-list">
             <header><div><h1 x-text="pageName"></h1><p x-text="paperCount(filtered.length)"></p></div>
@@ -101,16 +103,19 @@
         </template>
       </main>
     </div>
+    <!-- shared:evidence -->
     <button class="scrim" x-show="insight.selected" aria-label="Dismiss evidence" @click="closeInsightEvidence()"></button>
     <aside x-ref="rail" class="evidence" x-show="insight.selected" role="dialog" aria-label="Evidence explorer">
       <!-- evidence -->
     </aside>
+    <!-- end:evidence -->
     <dialog id="library-dialog" @cancel.prevent="hide" @click.self="hide" aria-labelledby="modal-heading">
       <div class="dialog-body">
         <button class="square close" aria-label="Close" @click="hide"><icon name="x"></icon></button>
         <h2 tabindex="-1" id="modal-heading" x-text="({add:'Add papers',edit:'Edit paper',paper:'Paper details',remove:'Remove paper?',about:'Library settings',drive:'Desktop sync'})[modal]"></h2>
         <template x-if="modal==='drive'">
           <div class="sync-panel">
+    <!-- shared:sync -->
             <section class="sync-status" role="status" aria-label="Connection status">
               <div>
                 <icon name="cloud"></icon>
@@ -183,6 +188,7 @@
                 <button class="secondary login" @click="driveSession==='paired'?unpair():disconnected()" x-text="driveSession==='paired'?'Unpair this browser':driveSession==='local'?'Choose another folder':'Disconnect or change account'"></button>
               </div>
             </template>
+    <!-- end:sync -->
             <template x-if="!mirror && !driveSession">
               <div>
                 <div class="sync-help">
@@ -236,6 +242,7 @@
           <p>Insights run locally. DOI lookups send identifiers to Crossref. Optional desktop sync exchanges papers and edits through Google Drive. The sample library uses <a href="https://openalex.org/" target="_blank" rel="noopener">OpenAlex</a> metadata and abstracts from articles marked <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY</a>. See each DOI for the original authors and license. Formatting has been simplified.</p>
           <p>For Word, browser capture, PDF annotation or editing the desktop library, use the <a target="_blank" rel="noopener" href="https://github.com/Andrianarivelo/ReviewHunter">desktop app</a>.</p>
         </div></template>
+    <!-- shared:papers -->
         <template x-if="modal==='add' || modal==='edit'">
           <form @submit.prevent="submit">
             <p class="callout" x-show="demo && !mirror">Papers you add go into My library, separate from the sample.</p>
@@ -297,6 +304,7 @@
         </div>
         <p x-show="busy" role="status">Saving papers…</p>
         <p x-show="warning" role="alert" class="alert" x-text="warning"></p>
+    <!-- end:papers -->
       </div>
     </dialog>
     <div role="status" x-show="message" class="toast" x-text="message"></div>

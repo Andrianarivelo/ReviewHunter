@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en" x-data="reviewApp()" :class="{dark}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-src 'none'; object-src 'none'; form-action 'none'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: https://api.crossref.org https://oauth2.googleapis.com https://www.googleapis.com">
+  <title>ReviewHunter</title>
+  <link rel="icon" href="./logo.svg">
+  <link rel="stylesheet" href="./insights.css">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./pages.css">
+  <link rel="stylesheet" href="./mobile.css">
+  <!-- scripts -->
+</head>
+<body>
+  <div class="boot" x-show="!ready"><img src="./logo.svg" alt="" width="44">
+    <p x-text="paired?'Opening your desktop library…':'Opening ReviewHunter…'">Opening ReviewHunter…</p>
+  </div>
+  <div class="phone" x-show="ready" x-cloak>
+    <header class="mast">
+      <button class="wordmark" @click="show('libraries')">
+        <img src="./logo.svg" alt="" width="29">ReviewHunter<icon name="chevron-down"></icon>
+      </button>
+      <button class="square" aria-label="Library settings" @click="show('about')"><icon name="settings-2"></icon></button>
+    </header>
+    <p class="alert" role="alert" x-show="localError && !mirror" x-text="localError"></p>
+    <button class="queue-notice" x-show="driveError || (mirror && (pendingEdits || syncConflict))" @click="show('drive')">
+      <icon name="cloud"></icon><span x-text="syncConflict?'Edit conflict · Review on desktop':driveError?'Sync interrupted · Check Drive':pendingEdits+' pending · Open desktop to finish syncing'"></span>
+    </button>
+    <main>
+      <!-- insights -->
+      <template x-if="virtual!=='graph'">
+        <section class="library-list">
+          <div class="shelf" x-show="!query && virtual==='all'">
+            <button class="library-title" @click="show('libraries')">
+              <small x-text="mirror?'GOOGLE DRIVE':demo?'SAMPLE LIBRARY':'ON THIS DEVICE'"></small>
+              <h1 x-text="demo && !mirror?'Sleep & memory':libraryName"></h1>
+              <span x-text="paperCount(items.length)+'  ·  '+collections.length+(collections.length===1?' collection':' collections')"></span>
+            </button>
+            <button class="discover" @click="openInsight('overview')">Explore insights <icon name="arrow-up-right"></icon></button>
+          </div>
+          <div class="collection-title" x-show="virtual==='collection'">
+            <button class="square" aria-label="All papers" @click="navigate('all')"><icon name="arrow-left"></icon></button>
+            <h1 x-text="pageName"></h1>
+          </div>
+          <label class="search"><icon name="search"></icon><input x-ref="search" type="search" aria-label="Search papers" placeholder="Search papers, authors, keywords" :value="query" @input="search($event.target.value)"></label>
+          <header class="sort">
+            <div class="sections">
+              <button @click="navigate('all')" :aria-pressed="virtual==='all'" x-text="query?'Results ('+filtered.length+')':virtual==='collection'?paperCount(filtered.length):'All papers'"></button>
+              <button x-show="(!demo || mirror) && !query && virtual!=='collection'" @click="navigate('starred')" :aria-pressed="virtual==='starred'">Starred</button>
+              <button x-show="demo && !mirror && !query && virtual==='all'" @click="switchMode()">My library <icon name="arrow-right"></icon></button>
+            </div>
+            <label><icon name="arrow-down-wide-narrow"></icon>
+              <select aria-label="Sort papers" x-model="order"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="title">Title A–Z</option></select>
+            </label>
+          </header>
+          <div class="nothing" x-show="!filtered.length">
+            <icon name="book-open"></icon>
+            <h2 x-text="query?'No matches':virtual==='starred'?'No starred papers yet':'Your library is ready'"></h2>
+            <p x-show="!query && virtual!=='starred'">Import a file, look up a DOI or write a reference.</p>
+            <button class="primary" x-show="!query && virtual!=='starred'" @click="add">Add papers</button>
+            <button class="secondary" x-show="query || virtual==='starred'" @click="navigate('all')">Show all papers</button>
+          </div>
+          <template x-for="paper in filtered.slice(0,shown)" :key="paper.id">
+            <article>
+              <button class="row" @click="openItem(paper.id)">
+                <span class="source"><strong x-show="paper.year" x-text="paper.year"></strong><span x-text="paper.journal || (paper.doi?'DOI':'Reference')"></span></span>
+                <b x-text="paper.title"></b>
+                <span class="authors" x-text="shortAuthors(paper)"></span>
+                <span class="flags" x-show="paper.pdf || paper.pdfs?.length || paper.note || paper.waiting">
+                  <span x-show="paper.pdf || paper.pdfs?.length"><icon name="file-text"></icon>PDF</span>
+                  <span x-show="paper.note"><icon name="notebook-pen"></icon>Notes</span>
+                  <span x-show="paper.waiting">Waiting for desktop</span>
+                </span>
+              </button>
+              <button x-show="!demo || mirror" :disabled="paper.waiting || sending || syncing" class="square" aria-label="Star paper" :aria-pressed="!!paper.starred" @click="star(paper)"><icon name="star"></icon></button>
+              <button x-show="demo && !mirror" class="square" aria-label="Save to My library" @click="saveSample(paper)"><icon name="bookmark-plus"></icon></button>
+            </article>
+          </template>
+          <button x-show="filtered.length>shown" class="secondary more" @click="shown+=40">Show more</button>
+        </section>
+      </template>
+    </main>
+    <nav aria-label="Main">
+      <button @click="navigate('all')" :class="{active:virtual==='all'||virtual==='starred'}"><icon name="library-big"></icon>Library</button>
+      <button @click="show('collections')" :class="{active:virtual==='collection'}"><icon name="folders"></icon>Collections</button>
+      <button @click="add" class="add" aria-label="Add papers"><icon name="plus"></icon></button>
+      <button @click="show('insights')" :class="{active:virtual==='graph'}"><icon name="chart-no-axes-combined"></icon>Insights</button>
+      <button @click="show('drive')" :class="{online:mirror,warn:driveError}" :title="driveStatus()"><icon name="cloud"></icon>Drive</button>
+    </nav>
+    <!-- evidence -->
+    <dialog id="library-dialog" @cancel.prevent="hide" @click.self="hide" aria-labelledby="modal-heading" :data-panel="modal">
+      <div class="dialog-body">
+        <div class="sheet-head"><h2 tabindex="-1" id="modal-heading" x-text="headings[modal]"></h2>
+          <button class="square" aria-label="Close" @click="hide"><icon name="x"></icon></button>
+        </div>
+        <template x-if="modal==='libraries'">
+          <div class="choices">
+            <button @click="selectLibrary(false)"><icon name="library-big"></icon>My library<small x-text="paperCount(personal.length)"></small></button>
+            <button @click="show('drive')"><icon name="cloud"></icon>Desktop library<small x-text="driveStatus()"></small></button>
+            <button @click="selectLibrary(true)"><icon name="book-open"></icon>Sample library<small>Sleep &amp; memory</small></button>
+            <p>My library stays on this phone. Connect Drive to read and edit the separate library from your computer.</p>
+          </div>
+        </template>
+        <template x-if="modal==='collections'">
+          <div class="choices">
+            <p x-show="!collections.length">Add a collection name when importing or editing a paper. Use semicolons to assign several collections.</p>
+            <button @click="hide();navigate('all')"><icon name="files"></icon>All papers<small x-text="items.length"></small></button>
+            <template x-for="c in collections" :key="c.name">
+              <button @click="hide();navigate('collection',c.id)"><icon name="folder"></icon><span x-text="c.name"></span><small x-text="c.count"></small></button>
+            </template>
+          </div>
+        </template>
+        <template x-if="modal==='insights'">
+          <div class="choices views">
+            <template x-for="entry in insightKinds" :key="entry.id">
+              <button @click="hide();openInsight(entry.id)" :aria-pressed="virtual==='graph' && insight.kind===entry.id"><span class="rh-symbol" x-html="insightIcon(entry.id)"></span><span x-text="entry.label"></span></button>
+            </template>
+          </div>
+        </template>
+        <template x-if="modal==='drive'">
+          <div class="sync-panel">
+            <!-- sync -->
+            <template x-if="!mirror && !driveSession">
+              <div>
+                <template x-if="!paired">
+                  <div class="sync-help">
+                    <h3>Pair with your computer</h3>
+                    <ol>
+                      <li>In ReviewHunter on desktop, open <b>Settings → Google Drive &amp; Backup</b> and connect Google Drive API.</li>
+                      <li>Under <b>Web library</b>, choose <b>Pair a phone</b>. Scan the code here or paste the link.</li>
+                    </ol>
+                    <button class="primary login" x-show="!scanning" @click="scan()" :disabled="syncing"><icon name="scan-line"></icon>Scan QR code</button>
+                    <div x-show="scanning">
+                      <video x-ref="camera" muted autoplay playsinline></video>
+                      <button class="secondary login" @click="stopScan()">Stop camera</button>
+                    </div>
+                    <details @toggle="if($el.open)stopScan()">
+                      <summary>Paste a pairing link</summary>
+                      <form @submit.prevent="acceptLink($refs.link.value);$refs.link.value=''">
+                        <input x-ref="link" aria-label="Desktop pairing link" type="password" placeholder="Paste private link" maxlength="1600" autocomplete="off" spellcheck="false">
+                        <button class="primary login" :disabled="syncing">Pair phone</button>
+                      </form>
+                    </details>
+                    <small>Only use a code from your own computer. It grants access to the files ReviewHunter created in Drive. This phone protects the code with Android Keystore.</small>
+                    <details class="by-hand">
+                      <summary>Other connection options</summary>
+                      <p>If a sync app stores a local copy, choose your private ReviewHunter Web folder and grant read and write access.</p>
+                      <button class="secondary login" :disabled="syncing" @click="connectDrive(true)"><icon name="folder-open"></icon>Open synced folder</button>
+                      <p>For manual Google sign-in with a web client ID, <a href="https://andrianarivelo.com/ReviewHunter/#drive">open the web app in your browser</a>. That session stays in the browser.</p>
+                    </details>
+                  </div>
+                </template>
+                <button class="primary login" x-show="paired" @click="followDesktop(true)" :disabled="syncing">Open my desktop library</button>
+                <button class="secondary login" x-show="paired" @click="unpair()" :disabled="syncing">Unpair this phone</button>
+              </div>
+            </template>
+          </div>
+        </template>
+        <template x-if="modal==='about'"><div class="about">
+          <div class="choices">
+            <button @click="show('libraries')"><icon name="library-big"></icon>Switch library<small x-text="libraryName"></small></button>
+            <button @click="show('drive')"><icon name="cloud"></icon>Google Drive<small x-text="driveStatus()"></small></button>
+            <button @click="theme"><icon name="moon"></icon>Dark mode<small x-text="dark?'On':'Off'"></small></button>
+          </div>
+          <h3>Back up My library</h3>
+          <p>Save your references, notes and extracted text as JSON. Keep separate copies of PDFs. Clearing app data or uninstalling deletes local papers.</p>
+          <button class="secondary" :disabled="!personal.length" @click="exportLibrary">Export JSON (<span x-text="personal.length"></span>)</button>
+          <h3>About ReviewHunter</h3>
+          <p>Insights run on this device. DOI searches send identifiers to Crossref. Optional desktop sync exchanges papers and edits through Drive.</p>
+          <p>Sample papers come from <a href="https://openalex.org/">OpenAlex</a>. Abstracts are from articles listed as <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. See each DOI for attribution and original licensing.</p>
+          <a href="https://github.com/Andrianarivelo/ReviewHunter">Project &amp; desktop app ↗</a>
+        </div></template>
+        <!-- papers -->
+      </div>
+    </dialog>
+    <dialog id="reader" aria-label="PDF reader" @cancel.prevent="closeReader()">
+      <header><button aria-label="Close PDF" class="square" @click="closeReader()"><icon name="arrow-left"></icon></button>
+        <button aria-label="Previous page" class="square" :disabled="pageNumber<=1" @click="draw(pageNumber-1)"><icon name="chevron-left"></icon></button>
+        <span x-text="pageNumber+' / '+pageTotal"></span>
+        <button aria-label="Next page" class="square" :disabled="pageNumber>=pageTotal" @click="draw(pageNumber+1)"><icon name="chevron-right"></icon></button>
+        <button aria-label="Zoom out" class="square" :disabled="zoom<=1" @click="draw(pageNumber,zoom-.5)"><icon name="minus"></icon></button>
+        <button aria-label="Zoom in" class="square" :disabled="zoom>=3" @click="draw(pageNumber,zoom+.5)"><icon name="plus"></icon></button>
+        <button aria-label="Save PDF" class="square" @click="saveDocument()"><icon name="download"></icon></button>
+      </header>
+      <div class="canvas-wrap"><canvas x-ref="page"></canvas><p x-text="pdfStatus"></p></div>
+    </dialog>
+    <div role="status" x-show="message" class="toast" x-text="message"></div>
+  </div>
+</body>
+</html>

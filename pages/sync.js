@@ -33,9 +33,12 @@ function loadPairing() {
   return {pair, arrived, broken};
 }
 
-export function syncControls() {
+export function syncControls(platform = null) {
   let source, expiryTimer, refreshTimer, generation=0, version='', folder='';
-  let {pair, arrived, broken} = loadPairing();
+  const errorMessage = error => platform && error instanceof Unpaired
+    ? 'Pairing expired. Reconnect Google Drive API on desktop and choose “Pair a phone” again.'
+    : error.message;
+  let {pair, arrived, broken} = platform ? {pair:readPairing(platform.loadPairing())} : loadPairing();
   // The user left the desktop library on this page: do not reopen it uninvited until asked.
   let paused = false;
   let saved, sync, desktop=[], queued=new Map();
@@ -80,7 +83,7 @@ export function syncControls() {
       // A page restored from the back/forward cache lost its session in pagehide.
       window.addEventListener('pageshow',event=>{ if (event.persisted) this.followDesktop(); });
       // A pairing link pasted into a tab that is already open: take it and follow the new pairing.
-      window.addEventListener('hashchange',()=>{
+      if (!platform) window.addEventListener('hashchange',()=>{
         if (!location.hash.startsWith('#pair=')) return;
         const next = loadPairing();
         if (source) this.disconnected();
@@ -109,7 +112,21 @@ export function syncControls() {
       paused=true;
       this.disconnected();
     },
+    // Android scans the desktop code in-app. Never put it in a URL or Web Storage.
+    pairDevice(code) {
+      const next = readPairing(code);
+      if (!platform || !next || this.syncing || this.driveSession || pair) return false;
+      if (!platform.savePairing(code)) {
+        this.driveError = 'Could not protect this pairing on your phone. Check your screen lock and try again.';
+        return false;
+      }
+      pair=next;
+      this.paired=true;
+      this.followDesktop(true);
+      return true;
+    },
     forgetPairing() {
+      platform?.forgetPairing();
       pair=null; this.paired=false;
       try { localStorage.removeItem(pairKey); } catch {}
     },
@@ -125,7 +142,7 @@ export function syncControls() {
       const run = generation;
       try {
         const client = this.driveClient.trim();
-        const session = pairing ? await paired(pairing) : local ? await folderSource() : await authorize(client,this.driveMode);
+        const session = pairing ? await paired(pairing) : local ? await (platform ? platform.folderSource() : folderSource()) : await authorize(client,this.driveMode);
         if (run!==generation) { session.close(); return; }
         source = session;
         this.driveSession=pairing?'paired':local?'local':'google';
@@ -142,7 +159,7 @@ export function syncControls() {
       } catch(e) {
         if (run===generation && e.name!=='AbortError') {
           if (e instanceof Unpaired) this.forgetPairing();
-          this.driveError=e.message;
+          this.driveError=errorMessage(e);
         }
         return;
       } finally { if (run===generation) this.syncing=false; }
@@ -203,7 +220,7 @@ export function syncControls() {
         if (run!==generation) return;
         if (e instanceof AccessLost || (e instanceof LibraryUnavailable && this.mirror)) {
           if (e instanceof Unpaired) this.forgetPairing();
-          this.disconnected(e.message || 'The connected library is no longer available. Check the desktop folder and reconnect.');
+          this.disconnected(errorMessage(e) || 'The connected library is no longer available. Check the desktop folder and reconnect.');
         } else if (e instanceof LibraryUnavailable) {
           this.driveSearched=time(Date.now());
           this.waitingFolder=e.folder;
@@ -270,7 +287,7 @@ export function syncControls() {
       this.current=null;
       this.sidebar();
       // While the app is still starting, init() opens the requested view once it is visible.
-      if (this.items.length && this.ready) this.openInsight('overview');
+      if (!platform && this.items.length && this.ready) this.openInsight('overview');
     },
     closeSource() {
       generation++;
@@ -294,7 +311,21 @@ export function syncControls() {
     },
     async drivePDF(name) {
       if (!this.mirror || this.driveWaiting) return;
-      const run=generation, tab=window.open('about:blank','_blank');
+      const run=generation;
+      if (platform) {
+        this.driveWaiting=true; this.warning='';
+        try {
+          const pdf=await source.pdf(folder,name,true);
+          if (run===generation && this.modal==='paper' && this.current?.pdfs?.includes(name)) this.readDocument(pdf);
+        } catch(e) {
+          if (run===generation) {
+            if (e instanceof AccessLost) this.disconnected(errorMessage(e));
+            else this.warning=e.message;
+          }
+        } finally { if (run===generation) this.driveWaiting=false; }
+        return;
+      }
+      const tab=window.open('about:blank','_blank');
       if (!tab) { this.warning='Allow pop-ups to open PDFs.'; return; }
       tab.opener=null;
       this.driveWaiting=true; this.warning='';
@@ -306,7 +337,7 @@ export function syncControls() {
       } catch (e) {
         tab.close();
         if (run===generation) {
-          if (e instanceof AccessLost) this.disconnected(e.message);
+          if (e instanceof AccessLost) this.disconnected(errorMessage(e));
           else this.warning=e.message;
         }
       } finally { if (run===generation) this.driveWaiting=false; }
